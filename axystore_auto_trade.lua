@@ -1,12 +1,17 @@
 --[[
   © 2026 axystore - All Rights Reserved
-  AXYSTORE SAFE-SEND v2.1 (FISH IT AUTO-TRADE + SMART INVENTORY RESOLVER)
+  AXYSTORE NO-TP v2.3 (NO-TELEPORT + EXIT UNLOAD + SMART INVENTORY RESOLVER)
   Executor : Delta Executor (Android / Redfinger)
   Protocol : sleitnick_net@0.2.0
 ]]
 
 repeat task.wait() until game:IsLoaded()
 math.randomseed(os.time())
+
+-- Hentikan instance script lama secara bersih jika dijalankan ulang
+if type(_G.AxystoreCleanup) == "function" then
+    pcall(_G.AxystoreCleanup)
+end
 
 local Players = game:GetService("Players")
 local HttpService = game:GetService("HttpService")
@@ -66,7 +71,6 @@ local CONFIG = {
         ["token_plaza"]           = { category = "Currency",       name = "Token Plaza" },
     },
 
-    -- Alias nama Bahasa Inggris, slug ID, dan terjemahan Bahasa Indonesia di Fish It
     ITEM_ALIASES = {
         ["Enchant Stone"] = {
             "enchant stone", "enchant_stone", "enchantstone",
@@ -146,6 +150,7 @@ loadSavedServerConfig()
 
 local STATE = {
     enabled = true,
+    destroyed = false,
     isProcessing = false,
     completedOrders = 0,
     totalItemsSent = 0,
@@ -155,25 +160,33 @@ local STATE = {
     lastLowStockAlertTime = 0,
     playerSpawnTimes = {},
     orderRetryTimers = {},
+    connections = {},
 }
+
+local function addConn(conn)
+    if conn then
+        table.insert(STATE.connections, conn)
+    end
+    return conn
+end
 
 local function trackPlayerSpawn(plr)
     if plr == LocalPlayer then return end
     if plr.Character then
         STATE.playerSpawnTimes[plr.UserId] = os.clock()
     end
-    plr.CharacterAdded:Connect(function()
+    addConn(plr.CharacterAdded:Connect(function()
         STATE.playerSpawnTimes[plr.UserId] = os.clock()
-    end)
+    end))
 end
 
 for _, plr in ipairs(Players:GetPlayers()) do
     trackPlayerSpawn(plr)
 end
-Players.PlayerAdded:Connect(trackPlayerSpawn)
-Players.PlayerRemoving:Connect(function(plr)
+addConn(Players.PlayerAdded:Connect(trackPlayerSpawn))
+addConn(Players.PlayerRemoving:Connect(function(plr)
     STATE.playerSpawnTimes[plr.UserId] = nil
-end)
+end))
 
 -- ==========================================
 -- 2. HTTP REQUEST WRAPPER & LOADER LOGO
@@ -188,7 +201,7 @@ local function resolveLogoImage()
 end
 
 local function apiCall(endpoint, method, bodyTable)
-    if not httpRequest or CONFIG.SERVER_URL == "" then
+    if STATE.destroyed or not httpRequest or CONFIG.SERVER_URL == "" then
         return nil
     end
 
@@ -216,7 +229,7 @@ local function apiCall(endpoint, method, bodyTable)
 end
 
 -- ==========================================
--- 3. PEMBUATAN FLOATING GUI + LOGO MINIMIZE
+-- 3. PEMBUATAN FLOATING GUI + MINIMIZE + EXIT
 -- ==========================================
 local guiParent = (type(gethui) == "function" and gethui())
     or CoreGui
@@ -249,7 +262,7 @@ local function makeDraggable(dragHandle, targetFrame)
         end
     end)
 
-    UserInputService.InputChanged:Connect(function(input)
+    addConn(UserInputService.InputChanged:Connect(function(input)
         if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
             local delta = input.Position - dragStart
             targetFrame.Position = UDim2.new(
@@ -259,7 +272,7 @@ local function makeDraggable(dragHandle, targetFrame)
                 startPos.Y.Offset + delta.Y
             )
         end
-    end)
+    end))
 end
 
 local mainFrame = Instance.new("Frame")
@@ -302,19 +315,20 @@ headerLogoCorner.CornerRadius = UDim.new(0, 6)
 headerLogoCorner.Parent = headerLogo
 
 local titleLabel = Instance.new("TextLabel")
-titleLabel.Size = UDim2.new(1, -72, 1, 0)
+titleLabel.Size = UDim2.new(1, -100, 1, 0)
 titleLabel.Position = UDim2.new(0, 36, 0, 0)
 titleLabel.BackgroundTransparency = 1
-titleLabel.Text = "AXYSTORE SAFE-SEND"
+titleLabel.Text = "AXYSTORE NO-TP"
 titleLabel.TextColor3 = Color3.fromRGB(240, 244, 255)
 titleLabel.Font = Enum.Font.GothamBold
 titleLabel.TextSize = 12
 titleLabel.TextXAlignment = Enum.TextXAlignment.Left
 titleLabel.Parent = header
 
+-- Tombol Minimize (-)
 local minBtn = Instance.new("TextButton")
-minBtn.Size = UDim2.new(0, 26, 0, 22)
-minBtn.Position = UDim2.new(1, -32, 0.5, -11)
+minBtn.Size = UDim2.new(0, 24, 0, 22)
+minBtn.Position = UDim2.new(1, -58, 0.5, -11)
 minBtn.BackgroundColor3 = Color3.fromRGB(45, 52, 72)
 minBtn.Text = "-"
 minBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -325,6 +339,21 @@ minBtn.Parent = header
 local minCorner = Instance.new("UICorner")
 minCorner.CornerRadius = UDim.new(0, 6)
 minCorner.Parent = minBtn
+
+-- Tombol Exit / Hentikan Script Total (X)
+local exitBtn = Instance.new("TextButton")
+exitBtn.Size = UDim2.new(0, 24, 0, 22)
+exitBtn.Position = UDim2.new(1, -30, 0.5, -11)
+exitBtn.BackgroundColor3 = Color3.fromRGB(185, 45, 55)
+exitBtn.Text = "X"
+exitBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+exitBtn.Font = Enum.Font.GothamBold
+exitBtn.TextSize = 12
+exitBtn.Parent = header
+
+local exitCorner = Instance.new("UICorner")
+exitCorner.CornerRadius = UDim.new(0, 6)
+exitCorner.Parent = exitBtn
 
 local miniLogoBtn = Instance.new("ImageButton")
 miniLogoBtn.Name = "MiniLogoButton"
@@ -356,7 +385,7 @@ miniFallbackText.Parent = miniLogoBtn
 
 task.spawn(function()
     local resolved = resolveLogoImage()
-    if resolved ~= "" then
+    if resolved ~= "" and not STATE.destroyed then
         miniLogoBtn.Image = resolved
         headerLogo.Image = resolved
         miniFallbackText.Visible = false
@@ -390,7 +419,7 @@ do
         end
     end)
 
-    UserInputService.InputChanged:Connect(function(input)
+    addConn(UserInputService.InputChanged:Connect(function(input)
         if draggingLogo and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
             local delta = input.Position - dragStart
             movedDistance = delta.Magnitude
@@ -401,7 +430,7 @@ do
                 startPos.Y.Offset + delta.Y
             )
         end
-    end)
+    end))
 end
 
 minBtn.MouseButton1Click:Connect(function()
@@ -414,7 +443,7 @@ local toggleBtn = Instance.new("TextButton")
 toggleBtn.Size = UDim2.new(1, -20, 0, 30)
 toggleBtn.Position = UDim2.new(0, 10, 0, 40)
 toggleBtn.BackgroundColor3 = Color3.fromRGB(16, 185, 129)
-toggleBtn.Text = "AUTO-TRADE: AKTIF (SAFE)"
+toggleBtn.Text = "AUTO-TRADE: AKTIF (NO-TP)"
 toggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 toggleBtn.Font = Enum.Font.GothamBold
 toggleBtn.TextSize = 12
@@ -479,7 +508,7 @@ local statsLabel = Instance.new("TextLabel")
 statsLabel.Size = UDim2.new(1, -20, 0, 18)
 statsLabel.Position = UDim2.new(0, 10, 0, 152)
 statsLabel.BackgroundTransparency = 1
-statsLabel.Text = string.format("Akun: %s | Terbaca: 0 ID item", LocalPlayer.Name)
+statsLabel.Text = string.format("Akun: %s | Terbaca: 0 ID | Terkirim: 0", LocalPlayer.Name)
 statsLabel.TextColor3 = Color3.fromRGB(180, 190, 215)
 statsLabel.Font = Enum.Font.Gotham
 statsLabel.TextSize = 10
@@ -601,14 +630,16 @@ copyrightLabel.TextXAlignment = Enum.TextXAlignment.Center
 copyrightLabel.Parent = mainFrame
 
 -- ==========================================
--- 4. EVENT HANDLER TOMBOL GUI
+-- 4. EVENT HANDLER TOMBOL GUI & FUNGSI EXIT
 -- ==========================================
 local function updateStatus(msg, color)
+    if STATE.destroyed or not statusLabel or not statusLabel.Parent then return end
     statusLabel.Text = "Status: " .. msg
     statusLabel.TextColor3 = color or Color3.fromRGB(148, 226, 213)
 end
 
 local function refreshStats()
+    if STATE.destroyed or not statsLabel or not statsLabel.Parent then return end
     statsLabel.Text = string.format(
         "Akun: %s | Terbaca: %d ID | Terkirim: %d",
         LocalPlayer.Name,
@@ -617,11 +648,56 @@ local function refreshStats()
     )
 end
 
+local function unloadScript()
+    if STATE.destroyed then return end
+    STATE.destroyed = true
+    STATE.enabled = false
+
+    for _, conn in ipairs(STATE.connections) do
+        pcall(function()
+            if conn and conn.Connected then
+                conn:Disconnect()
+            end
+        end)
+    end
+    STATE.connections = {}
+
+    if screenGui then
+        pcall(function()
+            screenGui:Destroy()
+        end)
+    end
+    _G.AxystoreCleanup = nil
+end
+
+_G.AxystoreCleanup = unloadScript
+
+-- Konfirmasi 2x ketuk pada tombol X agar tidak kepencet tidak sengaja di layar sentuh
+local exitConfirmPending = false
+exitBtn.MouseButton1Click:Connect(function()
+    if not exitConfirmPending then
+        exitConfirmPending = true
+        exitBtn.Text = "?"
+        exitBtn.BackgroundColor3 = Color3.fromRGB(234, 88, 12)
+        updateStatus("Ketuk [?] lagi dalam 3d untuk EXIT total!", Color3.fromRGB(255, 190, 110))
+
+        task.delay(3, function()
+            if exitConfirmPending and not STATE.destroyed and exitBtn and exitBtn.Parent then
+                exitConfirmPending = false
+                exitBtn.Text = "X"
+                exitBtn.BackgroundColor3 = Color3.fromRGB(185, 45, 55)
+            end
+        end)
+    else
+        unloadScript()
+    end
+end)
+
 toggleBtn.MouseButton1Click:Connect(function()
     STATE.enabled = not STATE.enabled
     if STATE.enabled then
         toggleBtn.BackgroundColor3 = Color3.fromRGB(16, 185, 129)
-        toggleBtn.Text = "AUTO-TRADE: AKTIF (SAFE)"
+        toggleBtn.Text = "AUTO-TRADE: AKTIF (NO-TP)"
         miniLogoStroke.Color = Color3.fromRGB(56, 189, 248)
         updateStatus("Standby menunggu order...", Color3.fromRGB(148, 226, 213))
     else
@@ -647,8 +723,10 @@ saveUrlBtn.MouseButton1Click:Connect(function()
             updateStatus("Link tersimpan, tapi server belum merespons.", Color3.fromRGB(255, 200, 110))
         end
         task.wait(2)
-        saveUrlBtn.Text = "Simpan"
-        saveUrlBtn.BackgroundColor3 = Color3.fromRGB(37, 99, 235)
+        if not STATE.destroyed and saveUrlBtn and saveUrlBtn.Parent then
+            saveUrlBtn.Text = "Simpan"
+            saveUrlBtn.BackgroundColor3 = Color3.fromRGB(37, 99, 235)
+        end
     end)
 end)
 
@@ -656,18 +734,22 @@ pingBtn.MouseButton1Click:Connect(function()
     pingBtn.Text = "..."
     task.spawn(function()
         local res = apiCall("/api/orders/pending?warehouse=" .. LocalPlayer.Name, "GET")
-        if res then
-            pingBtn.Text = "OK"
-            pingBtn.BackgroundColor3 = Color3.fromRGB(16, 140, 100)
-            updateStatus("Koneksi backend aktif!", Color3.fromRGB(110, 231, 183))
-        else
-            pingBtn.Text = "ERR"
-            pingBtn.BackgroundColor3 = Color3.fromRGB(185, 50, 60)
-            updateStatus("Gagal terhubung ke link server.", Color3.fromRGB(255, 120, 120))
+        if not STATE.destroyed and pingBtn and pingBtn.Parent then
+            if res then
+                pingBtn.Text = "OK"
+                pingBtn.BackgroundColor3 = Color3.fromRGB(16, 140, 100)
+                updateStatus("Koneksi backend aktif!", Color3.fromRGB(110, 231, 183))
+            else
+                pingBtn.Text = "ERR"
+                pingBtn.BackgroundColor3 = Color3.fromRGB(185, 50, 60)
+                updateStatus("Gagal terhubung ke link server.", Color3.fromRGB(255, 120, 120))
+            end
         end
         task.wait(2.5)
-        pingBtn.Text = "Tes"
-        pingBtn.BackgroundColor3 = Color3.fromRGB(45, 55, 80)
+        if not STATE.destroyed and pingBtn and pingBtn.Parent then
+            pingBtn.Text = "Tes"
+            pingBtn.BackgroundColor3 = Color3.fromRGB(45, 55, 80)
+        end
     end)
 end)
 
@@ -687,6 +769,7 @@ local function getNetFolder()
 end
 
 local function invokeNet(remoteName, ...)
+    if STATE.destroyed then return false, "Script dihentikan" end
     if not remoteName or remoteName == "" then
         return false, "Remote belum diatur"
     end
@@ -704,13 +787,15 @@ local function invokeNet(remoteName, ...)
 end
 
 local function initAntiAFK()
-    LocalPlayer.Idled:Connect(function()
+    addConn(LocalPlayer.Idled:Connect(function()
+        if STATE.destroyed then return end
         VirtualUser:CaptureController()
         VirtualUser:ClickButton2(Vector2.new())
-    end)
+    end))
 
     task.spawn(function()
-        while task.wait(math.random(480, 660)) do
+        while not STATE.destroyed and task.wait(math.random(480, 660)) do
+            if STATE.destroyed then break end
             pcall(function()
                 VirtualUser:CaptureController()
                 VirtualUser:ClickButton2(Vector2.new())
@@ -722,13 +807,16 @@ end
 local function initAutoReconnect()
     if not CONFIG.AUTO_RECONNECT then return end
 
-    GuiService.ErrorMessageChanged:Connect(function(errMsg)
+    addConn(GuiService.ErrorMessageChanged:Connect(function(errMsg)
+        if STATE.destroyed then return end
         if errMsg and errMsg ~= "" then
             updateStatus("Terputus! Rejoin otomatis...", Color3.fromRGB(255, 200, 100))
             task.wait(5)
-            TeleportService:Teleport(game.PlaceId, LocalPlayer)
+            if not STATE.destroyed then
+                TeleportService:Teleport(game.PlaceId, LocalPlayer)
+            end
         end
-    end)
+    end))
 end
 
 -- ==========================================
@@ -753,7 +841,7 @@ local function isTradeWindowOpen()
     if not playerGui then return false end
 
     for _, obj in ipairs(playerGui:GetDescendants()) do
-        if obj:IsA("GuiObject") and obj.Visible and not obj:IsDescendantOf(screenGui) then
+        if obj:IsA("GuiObject") and obj.Visible and (not screenGui or not obj:IsDescendantOf(screenGui)) then
             local nameLower = string.lower(obj.Name)
             local parentGui = obj:FindFirstAncestorWhichIsA("ScreenGui")
             local screenNameLower = parentGui and string.lower(parentGui.Name) or ""
@@ -775,7 +863,7 @@ end
 
 local function waitForTradeOpen(timeout)
     local elapsed = 0
-    while elapsed < timeout do
+    while elapsed < timeout and not STATE.destroyed do
         if isTradeWindowOpen() then
             randomDelay(0.55, 0.95)
             return true
@@ -788,7 +876,7 @@ end
 
 local function waitForTradeClose(timeout)
     local elapsed = 0
-    while elapsed < timeout do
+    while elapsed < timeout and not STATE.destroyed do
         if not isTradeWindowOpen() then
             randomDelay(1.3, 2.2)
             return true
@@ -802,7 +890,7 @@ end
 -- ==========================================
 -- 7. SMART SCANNER INVENTORY FISH IT (ID + BAHASA INDONESIA + UUID)
 -- ==========================================
-local ITEM_ID_REGISTRY = {} -- [tostring(id)] = "Enchant Stone"
+local ITEM_ID_REGISTRY = {}
 local REGISTRY_BUILT = false
 
 local function buildItemIdRegistry()
@@ -822,7 +910,6 @@ local function buildItemIdRegistry()
         end
     end
 
-    -- 1. Baca ModuleScript database item di ReplicatedStorage
     for _, inst in ipairs(ReplicatedStorage:GetDescendants()) do
         if inst:IsA("ModuleScript") then
             local n = string.lower(inst.Name)
@@ -850,7 +937,6 @@ local function buildItemIdRegistry()
         end
     end
 
-    -- 2. Lengkapi dari tabel definisi di memori (getgc)
     if type(getgc) == "function" then
         for _, obj in ipairs(getgc(true)) do
             if type(obj) == "table" then
@@ -877,7 +963,6 @@ local function matchesTargetItem(rawCandidate, targetCanonicalName)
     if rawCandidate == nil then return false end
     local strVal = tostring(rawCandidate)
 
-    -- Resolusi ID angka/slug Fish It -> Nama Inggris
     local mappedName = ITEM_ID_REGISTRY[strVal] or ITEM_ID_REGISTRY[string.lower(strVal)]
     local checkLower = string.lower(mappedName or strVal)
     local targetLower = string.lower(targetCanonicalName)
@@ -931,7 +1016,6 @@ local function collectAllInventoryEntries()
         })
     end
 
-    -- LAYER 1: Scan memori (Replion Inventory / PlayerData) via getgc
     if type(getgc) == "function" then
         for _, obj in ipairs(getgc(true)) do
             if type(obj) == "table" then
@@ -953,7 +1037,6 @@ local function collectAllInventoryEntries()
         end
     end
 
-    -- LAYER 2: Scan Attributes / Value objects di LocalPlayer & ReplicatedStorage
     for _, root in ipairs({ LocalPlayer, ReplicatedStorage }) do
         for _, inst in ipairs(root:GetDescendants()) do
             if isValidInstanceUUID(inst.Name) then
@@ -965,11 +1048,10 @@ local function collectAllInventoryEntries()
         end
     end
 
-    -- LAYER 3: Scan Backpack / Inventory UI di PlayerGui (mendukung teks Bahasa Indonesia & Inggris)
     local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
     if playerGui then
         for _, guiObj in ipairs(playerGui:GetDescendants()) do
-            if not guiObj:IsDescendantOf(screenGui) and isValidInstanceUUID(guiObj.Name) then
+            if (not screenGui or not guiObj:IsDescendantOf(screenGui)) and isValidInstanceUUID(guiObj.Name) then
                 local attrName = guiObj:GetAttribute("ItemName") or guiObj:GetAttribute("Name") or guiObj:GetAttribute("Id")
                 if attrName == nil then
                     for _, child in ipairs(guiObj:GetDescendants()) do
@@ -1008,7 +1090,10 @@ local function collectAvailableUUIDs(targetItemName, quantityNeeded)
 end
 
 local function refreshStockMonitor()
+    if STATE.destroyed then return end
     local allEntries = collectAllInventoryEntries()
+    if STATE.destroyed or not stockLabel or not stockLabel.Parent then return end
+
     local evoCount = 0
     local sharkCount = 0
 
@@ -1069,14 +1154,18 @@ scanStockBtn.MouseButton1Click:Connect(function()
     scanStockBtn.Text = "Menghitung..."
     task.spawn(function()
         refreshStockMonitor()
-        scanStockBtn.Text = string.format("Terbaca %d Item!", STATE.totalScannedItems)
+        if not STATE.destroyed and scanStockBtn and scanStockBtn.Parent then
+            scanStockBtn.Text = string.format("Terbaca %d Item!", STATE.totalScannedItems)
+        end
         task.wait(2)
-        scanStockBtn.Text = "Hitung Stok Sekarang"
+        if not STATE.destroyed and scanStockBtn and scanStockBtn.Parent then
+            scanStockBtn.Text = "Hitung Stok Sekarang"
+        end
     end)
 end)
 
 -- ==========================================
--- 8. VALIDASI KESIAPAN PEMBELI & EKSEKUSI TRADE
+-- 8. VALIDASI KESIAPAN PEMBELI & EKSEKUSI TRADE (TANPA TELEPORT)
 -- ==========================================
 local function findPlayerCaseInsensitive(username)
     if not username then return nil end
@@ -1117,18 +1206,6 @@ local function isBuyerFullyLoaded(buyerPlayer)
     return true, "Siap"
 end
 
-local function teleportToBuyer(buyerPlayer)
-    local myChar = LocalPlayer.Character
-    local buyerChar = buyerPlayer and buyerPlayer.Character
-    if myChar and myChar:FindFirstChild("HumanoidRootPart") and buyerChar and buyerChar:FindFirstChild("HumanoidRootPart") then
-        local offsetX = (math.random() - 0.5) * 1.6
-        myChar.HumanoidRootPart.CFrame = buyerChar.HumanoidRootPart.CFrame * CFrame.new(offsetX, 0, -3.2)
-        randomDelay(0.7, 1.2)
-        return true
-    end
-    return false
-end
-
 local function chunkUUIDs(uuidList, maxPerBatch)
     local batches = {}
     local currentBatch = {}
@@ -1146,15 +1223,13 @@ local function chunkUUIDs(uuidList, maxPerBatch)
 end
 
 local function executeSingleTradeBatch(buyer, category, batchUUIDs, batchIndex, totalBatches)
+    if STATE.destroyed then return false, "Script dihentikan" end
+
     if isTradeWindowOpen() then
         updateStatus("Menunggu layar trade lama tutup...", Color3.fromRGB(255, 210, 120))
         if not waitForTradeClose(CONFIG.TRADE_CLOSE_TIMEOUT) then
             return false, "Timeout layar trade sebelumnya"
         end
-    end
-
-    if not teleportToBuyer(buyer) then
-        return false, "Karakter pembeli belum siap"
     end
 
     updateStatus(string.format("Request trade ke %s (%d/%d)...", buyer.Name, batchIndex, totalBatches), Color3.fromRGB(130, 200, 255))
@@ -1169,7 +1244,7 @@ local function executeSingleTradeBatch(buyer, category, batchUUIDs, batchIndex, 
 
     local insertedCount = 0
     for idx, uuid in ipairs(batchUUIDs) do
-        if not STATE.enabled then
+        if STATE.destroyed or not STATE.enabled then
             return false, "Dihentikan manual dari GUI"
         end
         if not isTradeWindowOpen() then
@@ -1189,14 +1264,14 @@ local function executeSingleTradeBatch(buyer, category, batchUUIDs, batchIndex, 
     end
 
     randomDelay(0.9, 1.5)
-    if not isTradeWindowOpen() then
+    if STATE.destroyed or not isTradeWindowOpen() then
         return false, "Trade batal sebelum Accept"
     end
 
     invokeNet(CONFIG.REMOTES.ACCEPT_TRADE, true)
     randomDelay(1.3, 2.1)
 
-    if not isTradeWindowOpen() then
+    if STATE.destroyed or not isTradeWindowOpen() then
         return false, "Trade batal sebelum Confirm"
     end
 
@@ -1211,7 +1286,7 @@ local function executeSingleTradeBatch(buyer, category, batchUUIDs, batchIndex, 
 end
 
 local function processOrder(order)
-    if not STATE.enabled or STATE.isProcessing then return end
+    if STATE.destroyed or not STATE.enabled or STATE.isProcessing then return end
 
     local buyer = findPlayerCaseInsensitive(order.buyer_username)
     if not buyer then
@@ -1245,30 +1320,28 @@ local function processOrder(order)
             STATE.isProcessing = false
             return
         end
-        if teleportToBuyer(buyer) then
-            invokeNet(CONFIG.REMOTES.REQUEST_TRADE, buyer)
-            if waitForTradeOpen(CONFIG.TRADE_OPEN_TIMEOUT) then
-                invokeNet(CONFIG.REMOTES.ADD_TOKEN, totalAmount)
-                randomDelay(1.0, 1.6)
-                invokeNet(CONFIG.REMOTES.ACCEPT_TRADE, true)
-                randomDelay(1.3, 2.0)
-                invokeNet(CONFIG.REMOTES.CONFIRM_TRADE)
-                if waitForTradeClose(CONFIG.TRADE_CLOSE_TIMEOUT) then
-                    STATE.orderRetryTimers[orderKey] = nil
-                    apiCall("/api/orders/complete", "POST", {
-                        order_id = order.order_id,
-                        fulfilled_by = LocalPlayer.Name,
-                        sent_amount = totalAmount,
-                        status = "completed"
-                    })
-                    STATE.completedOrders = STATE.completedOrders + 1
-                    STATE.totalItemsSent = STATE.totalItemsSent + totalAmount
-                    refreshStats()
-                end
-            else
-                STATE.orderRetryTimers[orderKey] = os.clock() + CONFIG.RETRY_COOLDOWN
-                updateStatus(buyer.Name .. " belum acc, coba lagi 15d...", Color3.fromRGB(255, 210, 120))
+        invokeNet(CONFIG.REMOTES.REQUEST_TRADE, buyer)
+        if waitForTradeOpen(CONFIG.TRADE_OPEN_TIMEOUT) then
+            invokeNet(CONFIG.REMOTES.ADD_TOKEN, totalAmount)
+            randomDelay(1.0, 1.6)
+            invokeNet(CONFIG.REMOTES.ACCEPT_TRADE, true)
+            randomDelay(1.3, 2.0)
+            invokeNet(CONFIG.REMOTES.CONFIRM_TRADE)
+            if waitForTradeClose(CONFIG.TRADE_CLOSE_TIMEOUT) then
+                STATE.orderRetryTimers[orderKey] = nil
+                apiCall("/api/orders/complete", "POST", {
+                    order_id = order.order_id,
+                    fulfilled_by = LocalPlayer.Name,
+                    sent_amount = totalAmount,
+                    status = "completed"
+                })
+                STATE.completedOrders = STATE.completedOrders + 1
+                STATE.totalItemsSent = STATE.totalItemsSent + totalAmount
+                refreshStats()
             end
+        else
+            STATE.orderRetryTimers[orderKey] = os.clock() + CONFIG.RETRY_COOLDOWN
+            updateStatus(buyer.Name .. " belum acc, coba lagi 15d...", Color3.fromRGB(255, 210, 120))
         end
         STATE.isProcessing = false
         return
@@ -1292,7 +1365,7 @@ local function processOrder(order)
     local totalSent = 0
 
     for batchIdx, batchUUIDs in ipairs(batches) do
-        if not STATE.enabled then
+        if STATE.destroyed or not STATE.enabled then
             refreshStockMonitor()
             STATE.isProcessing = false
             return
@@ -1364,11 +1437,14 @@ initAutoReconnect()
 
 task.spawn(function()
     task.wait(2)
-    refreshStockMonitor()
+    if not STATE.destroyed then
+        refreshStockMonitor()
+    end
 end)
 
 task.spawn(function()
-    while task.wait(CONFIG.STOCK_SCAN_INTERVAL) do
+    while not STATE.destroyed and task.wait(CONFIG.STOCK_SCAN_INTERVAL) do
+        if STATE.destroyed then break end
         if not STATE.isProcessing then
             refreshStockMonitor()
         end
@@ -1376,12 +1452,13 @@ task.spawn(function()
 end)
 
 task.spawn(function()
-    while task.wait(CONFIG.POLL_INTERVAL) do
+    while not STATE.destroyed and task.wait(CONFIG.POLL_INTERVAL) do
+        if STATE.destroyed then break end
         if STATE.enabled and not STATE.isProcessing then
             local data = apiCall("/api/orders/pending?warehouse=" .. LocalPlayer.Name, "GET")
             if data and data.orders and #data.orders > 0 then
                 for _, order in ipairs(data.orders) do
-                    if not STATE.enabled then break end
+                    if STATE.destroyed or not STATE.enabled then break end
                     processOrder(order)
                     randomDelay(1.5, 2.5)
                 end
