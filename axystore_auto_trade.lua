@@ -1,6 +1,6 @@
 --[[
     © 2026 axystore - All Rights Reserved
-    AXYSTORE AUTO-TRADE + LOGO MINIMIZE + DYNAMIC SERVER URL (KOYEB / VPS)
+    AXYSTORE AUTO-TRADE (SAFE MODE - ANTI-DETECTION)
     Executor : Delta Executor (Android / Redfinger)
     Protocol : sleitnick_net@0.2.0
 ]]
@@ -10,12 +10,10 @@ math.randomseed(os.time())
 
 local Players = game:GetService("Players")
 local HttpService = game:GetService("HttpService")
-local VirtualUser = game:GetService("VirtualUser")
 local TeleportService = game:GetService("TeleportService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local GuiService = game:GetService("GuiService")
 local UserInputService = game:GetService("UserInputService")
-local CoreGui = game:GetService("CoreGui")
 
 local LocalPlayer = Players.LocalPlayer
 
@@ -25,41 +23,39 @@ local LocalPlayer = Players.LocalPlayer
 local CONFIG_FILE = "axystore_server_config.json"
 
 local CONFIG = {
-    -- Default URL & Key (bisa langsung diubah lewat kotak input di GUI)
     SERVER_URL = "https://your-app-name.koyeb.app",
     API_KEY = "AXYSTORE_SECRET_KEY_2026",
 
     -- Logo Axystore (ID: 76664506737863)
     LOGO_ASSET_ID = "rbxthumb://type=Asset&id=76664506737863&w=150&h=150",
-    LOGO_IMAGE_URL = "",
 
-    POLL_INTERVAL = 8,                            -- Cek order baru tiap 8 detik
+    POLL_INTERVAL = 10,                           -- Cek order baru tiap 10 detik
     MAX_SLOTS_PER_TRADE = 20,                     -- Batas maksimal slot per 1x trade Fish It
 
-    -- Pengaman Pembeli Masuk Lama / Lag
-    BUYER_LOAD_DELAY = 8,                         -- Tunggu 8 detik setelah karakter pembeli spawn sebelum trade
-    TRADE_OPEN_TIMEOUT = 30,                      -- Batas tunggu pembeli acc request trade (30 detik)
-    TRADE_CLOSE_TIMEOUT = 40,                     -- Batas tunggu pembeli confirm trade (40 detik)
-    RETRY_COOLDOWN = 15,                          -- Jeda sebelum kirim ulang request jika pembeli belum acc
+    -- Pengaman Pembeli Masuk Lama & Anti-Cheat Timing
+    BUYER_LOAD_DELAY = 9,                         -- Tunggu 9 detik setelah karakter pembeli spawn
+    TRADE_OPEN_TIMEOUT = 30,                      -- Batas tunggu pembeli acc request trade
+    TRADE_CLOSE_TIMEOUT = 45,                     -- Batas tunggu pembeli confirm trade
+    RETRY_COOLDOWN = 18,                          -- Jeda sebelum kirim ulang request
+    ACCEPT_TO_CONFIRM_MIN = 3.8,                  -- Jeda wajar mengikuti countdown kunci trade
+    ACCEPT_TO_CONFIRM_MAX = 5.2,
 
     AUTO_RECONNECT = true,
 
-    -- Pengaturan Auto-Stock Warning
-    STOCK_WARNING_THRESHOLD = 100,                -- Peringatan jika stok Evo / Blob Shark di bawah 100
-    STOCK_SCAN_INTERVAL = 45,                     -- Hitung ulang stok otomatis tiap 45 detik
-    STOCK_ALERT_COOLDOWN = 1800,                  -- Jeda alert WhatsApp via backend (30 menit)
+    -- Pengaturan Peringatan Stok (Cek saat manual / setelah order)
+    STOCK_WARNING_THRESHOLD = 100,
+    STOCK_ALERT_COOLDOWN = 1800,
 
-    -- RemoteFunction hasil tangkapan SimpleSpy (sleitnick_net@0.2.0)
+    -- RemoteFunction (sleitnick_net@0.2.0)
     NET_PACKAGE = "sleitnick_net@0.2.0",
     REMOTES = {
         REQUEST_TRADE = "RF/a829729ff9873abdb761f8d56d7380cabd1ae5d40711fbe11ebbe54d62f90af6",
         ADD_ITEM      = "RF/92c63ca7e42404c52db407234eb100979891e436e288fa43ac7f571e1159ee28",
-        ADD_TOKEN     = "", -- Isi RF/... jika sudah menangkap remote khusus Token Plaza
+        ADD_TOKEN     = "",
         ACCEPT_TRADE  = "RF/34165e088574262644c1d86cce5be5550ceeb33556e5c9423eca51e6f3eff412",
         CONFIRM_TRADE = "RF/92c2bb3be4208359a22ec952a7e181e6dcb8487526af5e826e69d69720864f04",
     },
 
-    -- Pemetaan kode order backend -> { category = "Kategori Argumen 1", name = "Nama Item" }
     ITEM_MAP = {
         ["enchant_stone"]         = { category = "Enchant Stones", name = "Enchant Stone" },
         ["super_enchant_stone"]   = { category = "Enchant Stones", name = "Super Enchant Stone" },
@@ -115,7 +111,6 @@ end
 
 loadSavedServerConfig()
 
--- State Runtime & Pelacak Loading Pembeli
 local STATE = {
     enabled = true,
     isProcessing = false,
@@ -147,32 +142,9 @@ Players.PlayerRemoving:Connect(function(plr)
 end)
 
 -- ==========================================
--- 2. HTTP REQUEST WRAPPER & LOADER LOGO
+-- 2. HTTP REQUEST WRAPPER
 -- ==========================================
 local httpRequest = request or http_request or (syn and syn.request)
-
-local function resolveLogoImage()
-    if CONFIG.LOGO_ASSET_ID and CONFIG.LOGO_ASSET_ID ~= "" then
-        return CONFIG.LOGO_ASSET_ID
-    end
-
-    if CONFIG.LOGO_IMAGE_URL and CONFIG.LOGO_IMAGE_URL ~= ""
-        and httpRequest and type(writefile) == "function" and type(getcustomasset) == "function" then
-        local fileName = "axystore_logo_cache.png"
-        local ok, res = pcall(function()
-            return httpRequest({ Url = CONFIG.LOGO_IMAGE_URL, Method = "GET" })
-        end)
-        if ok and res and res.Body and #res.Body > 100 then
-            writefile(fileName, res.Body)
-            local assetOk, customAsset = pcall(getcustomasset, fileName)
-            if assetOk and customAsset then
-                return customAsset
-            end
-        end
-    end
-
-    return ""
-end
 
 local function apiCall(endpoint, method, bodyTable)
     if not httpRequest or CONFIG.SERVER_URL == "" then
@@ -203,10 +175,9 @@ local function apiCall(endpoint, method, bodyTable)
 end
 
 -- ==========================================
--- 3. PEMBUATAN FLOATING GUI + LOGO MINIMIZE
+-- 3. FLOATING GUI + LOGO MINIMIZE (TANPA CoreGui)
 -- ==========================================
 local guiParent = (type(gethui) == "function" and gethui())
-    or CoreGui
     or LocalPlayer:WaitForChild("PlayerGui")
 
 local oldGui = guiParent:FindFirstChild("AxystoreControlPanel")
@@ -249,7 +220,6 @@ local function makeDraggable(dragHandle, targetFrame)
     end)
 end
 
--- Panel Utama (Tampilan Besar / Maximize)
 local mainFrame = Instance.new("Frame")
 mainFrame.Name = "MainFrame"
 mainFrame.Size = UDim2.new(0, 265, 0, 312)
@@ -267,7 +237,6 @@ mainStroke.Color = Color3.fromRGB(56, 189, 248)
 mainStroke.Thickness = 1.2
 mainStroke.Parent = mainFrame
 
--- Header Bar
 local header = Instance.new("Frame")
 header.Size = UDim2.new(1, 0, 0, 34)
 header.BackgroundColor3 = Color3.fromRGB(24, 28, 42)
@@ -284,6 +253,7 @@ headerLogo.Position = UDim2.new(0, 8, 0.5, -11)
 headerLogo.BackgroundColor3 = Color3.fromRGB(30, 36, 54)
 headerLogo.BorderSizePixel = 0
 headerLogo.ScaleType = Enum.ScaleType.Crop
+headerLogo.Image = CONFIG.LOGO_ASSET_ID
 headerLogo.Parent = header
 
 local headerLogoCorner = Instance.new("UICorner")
@@ -294,7 +264,7 @@ local titleLabel = Instance.new("TextLabel")
 titleLabel.Size = UDim2.new(1, -72, 1, 0)
 titleLabel.Position = UDim2.new(0, 36, 0, 0)
 titleLabel.BackgroundTransparency = 1
-titleLabel.Text = "AXYSTORE AUTO-SEND"
+titleLabel.Text = "AXYSTORE SAFE-SEND"
 titleLabel.TextColor3 = Color3.fromRGB(240, 244, 255)
 titleLabel.Font = Enum.Font.GothamBold
 titleLabel.TextSize = 12
@@ -315,7 +285,6 @@ local minCorner = Instance.new("UICorner")
 minCorner.CornerRadius = UDim.new(0, 6)
 minCorner.Parent = minBtn
 
--- Tombol Floating Minimized: HANYA LOGO AXYSTORE (54x54)
 local miniLogoBtn = Instance.new("ImageButton")
 miniLogoBtn.Name = "MiniLogoButton"
 miniLogoBtn.Size = UDim2.new(0, 54, 0, 54)
@@ -323,6 +292,7 @@ miniLogoBtn.Position = UDim2.new(0.03, 0, 0.14, 0)
 miniLogoBtn.BackgroundColor3 = Color3.fromRGB(16, 20, 32)
 miniLogoBtn.BorderSizePixel = 0
 miniLogoBtn.ScaleType = Enum.ScaleType.Crop
+miniLogoBtn.Image = CONFIG.LOGO_ASSET_ID
 miniLogoBtn.Visible = false
 miniLogoBtn.Parent = screenGui
 
@@ -335,27 +305,8 @@ miniLogoStroke.Color = Color3.fromRGB(56, 189, 248)
 miniLogoStroke.Thickness = 2.2
 miniLogoStroke.Parent = miniLogoBtn
 
-local miniFallbackText = Instance.new("TextLabel")
-miniFallbackText.Size = UDim2.new(1, 0, 1, 0)
-miniFallbackText.BackgroundTransparency = 1
-miniFallbackText.Text = "AXY"
-miniFallbackText.TextColor3 = Color3.fromRGB(125, 211, 252)
-miniFallbackText.Font = Enum.Font.GothamBlack
-miniFallbackText.TextSize = 15
-miniFallbackText.Parent = miniLogoBtn
-
-task.spawn(function()
-    local resolved = resolveLogoImage()
-    if resolved ~= "" then
-        miniLogoBtn.Image = resolved
-        headerLogo.Image = resolved
-        miniFallbackText.Visible = false
-    end
-end)
-
 makeDraggable(header, mainFrame)
 
--- Logika Geser vs Ketuk pada Ikon Logo Minimized
 do
     local draggingLogo = false
     local movedDistance = 0
@@ -401,12 +352,11 @@ minBtn.MouseButton1Click:Connect(function()
     miniLogoBtn.Visible = true
 end)
 
--- Tombol Toggle ON / OFF
 local toggleBtn = Instance.new("TextButton")
 toggleBtn.Size = UDim2.new(1, -20, 0, 30)
 toggleBtn.Position = UDim2.new(0, 10, 0, 40)
 toggleBtn.BackgroundColor3 = Color3.fromRGB(16, 185, 129)
-toggleBtn.Text = "AUTO-TRADE: AKTIF (ON)"
+toggleBtn.Text = "AUTO-TRADE: AKTIF (SAFE)"
 toggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 toggleBtn.Font = Enum.Font.GothamBold
 toggleBtn.TextSize = 12
@@ -416,7 +366,6 @@ local toggleCorner = Instance.new("UICorner")
 toggleCorner.CornerRadius = UDim.new(0, 7)
 toggleCorner.Parent = toggleBtn
 
--- Kotak Pantauan Stok Evo & Blob Shark
 local stockBox = Instance.new("Frame")
 stockBox.Size = UDim2.new(1, -20, 0, 26)
 stockBox.Position = UDim2.new(0, 10, 0, 76)
@@ -437,14 +386,13 @@ local stockLabel = Instance.new("TextLabel")
 stockLabel.Size = UDim2.new(1, -12, 1, 0)
 stockLabel.Position = UDim2.new(0, 6, 0, 0)
 stockLabel.BackgroundTransparency = 1
-stockLabel.Text = "Stok: Menghitung Evo & Blob Shark..."
+stockLabel.Text = "Stok: Tekan Hitung Stok (Mode Aman)"
 stockLabel.TextColor3 = Color3.fromRGB(125, 211, 252)
 stockLabel.Font = Enum.Font.GothamBold
 stockLabel.TextSize = 11
 stockLabel.TextXAlignment = Enum.TextXAlignment.Left
 stockLabel.Parent = stockBox
 
--- Kotak Status Live
 local statusBox = Instance.new("Frame")
 statusBox.Size = UDim2.new(1, -20, 0, 40)
 statusBox.Position = UDim2.new(0, 10, 0, 108)
@@ -460,7 +408,7 @@ local statusLabel = Instance.new("TextLabel")
 statusLabel.Size = UDim2.new(1, -12, 1, -6)
 statusLabel.Position = UDim2.new(0, 6, 0, 3)
 statusLabel.BackgroundTransparency = 1
-statusLabel.Text = "Status: Standby menunggu order..."
+statusLabel.Text = "Status: Standby (Mode Aman)..."
 statusLabel.TextColor3 = Color3.fromRGB(148, 226, 213)
 statusLabel.Font = Enum.Font.GothamMedium
 statusLabel.TextSize = 11
@@ -469,7 +417,6 @@ statusLabel.TextXAlignment = Enum.TextXAlignment.Left
 statusLabel.TextYAlignment = Enum.TextYAlignment.Top
 statusLabel.Parent = statusBox
 
--- Statistik Akun & Order
 local statsLabel = Instance.new("TextLabel")
 statsLabel.Size = UDim2.new(1, -20, 0, 18)
 statsLabel.Position = UDim2.new(0, 10, 0, 152)
@@ -481,9 +428,6 @@ statsLabel.TextSize = 10
 statsLabel.TextXAlignment = Enum.TextXAlignment.Left
 statsLabel.Parent = mainFrame
 
--- ==========================================
--- KOTAK INPUT SERVER URL (KOYEB / VPS) & API KEY
--- ==========================================
 local serverBox = Instance.new("Frame")
 serverBox.Size = UDim2.new(1, -20, 0, 76)
 serverBox.Position = UDim2.new(0, 10, 0, 174)
@@ -572,7 +516,6 @@ local pingCorner = Instance.new("UICorner")
 pingCorner.CornerRadius = UDim.new(0, 5)
 pingCorner.Parent = pingBtn
 
--- Tombol Hitung Stok Manual
 local scanStockBtn = Instance.new("TextButton")
 scanStockBtn.Size = UDim2.new(1, -20, 0, 26)
 scanStockBtn.Position = UDim2.new(0, 10, 0, 256)
@@ -587,7 +530,6 @@ local scanStockCorner = Instance.new("UICorner")
 scanStockCorner.CornerRadius = UDim.new(0, 6)
 scanStockCorner.Parent = scanStockBtn
 
--- Footer Copyright axystore
 local copyrightLabel = Instance.new("TextLabel")
 copyrightLabel.Name = "CopyrightLabel"
 copyrightLabel.Size = UDim2.new(1, -20, 0, 20)
@@ -621,9 +563,9 @@ toggleBtn.MouseButton1Click:Connect(function()
     STATE.enabled = not STATE.enabled
     if STATE.enabled then
         toggleBtn.BackgroundColor3 = Color3.fromRGB(16, 185, 129)
-        toggleBtn.Text = "AUTO-TRADE: AKTIF (ON)"
+        toggleBtn.Text = "AUTO-TRADE: AKTIF (SAFE)"
         miniLogoStroke.Color = Color3.fromRGB(56, 189, 248)
-        updateStatus("Standby menunggu order...", Color3.fromRGB(148, 226, 213))
+        updateStatus("Standby (Mode Aman)...", Color3.fromRGB(148, 226, 213))
     else
         toggleBtn.BackgroundColor3 = Color3.fromRGB(220, 53, 69)
         toggleBtn.Text = "AUTO-TRADE: JEDA (OFF)"
@@ -637,14 +579,14 @@ saveUrlBtn.MouseButton1Click:Connect(function()
     urlInput.Text = CONFIG.SERVER_URL
     saveUrlBtn.Text = "OK!"
     saveUrlBtn.BackgroundColor3 = Color3.fromRGB(16, 185, 129)
-    updateStatus("Link server disimpan! Mengecek koneksi...", Color3.fromRGB(125, 211, 252))
+    updateStatus("Link server disimpan! Mengecek...", Color3.fromRGB(125, 211, 252))
 
     task.spawn(function()
         local res = apiCall("/api/orders/pending?warehouse=" .. LocalPlayer.Name, "GET")
         if res then
             updateStatus("Server baru terhubung!", Color3.fromRGB(110, 231, 183))
         else
-            updateStatus("Link tersimpan, tapi server belum merespons.", Color3.fromRGB(255, 200, 110))
+            updateStatus("Link tersimpan, server belum merespons.", Color3.fromRGB(255, 200, 110))
         end
         task.wait(2)
         saveUrlBtn.Text = "Simpan"
@@ -672,7 +614,7 @@ pingBtn.MouseButton1Click:Connect(function()
 end)
 
 -- ==========================================
--- 5. HELPER JEDA ACAK, REMOTE & ANTI-AFK
+-- 5. HELPER JEDA ACAK, REMOTE & AUTO-RECONNECT
 -- ==========================================
 local function randomDelay(minSec, maxSec)
     local duration = minSec + (math.random() * (maxSec - minSec))
@@ -703,29 +645,13 @@ local function invokeNet(remoteName, ...)
     end)
 end
 
-local function initAntiAFK()
-    LocalPlayer.Idled:Connect(function()
-        VirtualUser:CaptureController()
-        VirtualUser:ClickButton2(Vector2.new())
-    end)
-
-    task.spawn(function()
-        while task.wait(math.random(480, 660)) do
-            pcall(function()
-                VirtualUser:CaptureController()
-                VirtualUser:ClickButton2(Vector2.new())
-            end)
-        end
-    end)
-end
-
 local function initAutoReconnect()
     if not CONFIG.AUTO_RECONNECT then return end
 
     GuiService.ErrorMessageChanged:Connect(function(errMsg)
         if errMsg and errMsg ~= "" then
             updateStatus("Terputus! Rejoin otomatis...", Color3.fromRGB(255, 200, 100))
-            task.wait(5)
+            task.wait(6)
             TeleportService:Teleport(game.PlaceId, LocalPlayer)
         end
     end)
@@ -752,19 +678,21 @@ local function isTradeWindowOpen()
     local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
     if not playerGui then return false end
 
-    for _, obj in ipairs(playerGui:GetDescendants()) do
-        if obj:IsA("GuiObject") and obj.Visible and not obj:IsDescendantOf(screenGui) then
-            local nameLower = string.lower(obj.Name)
-            local parentGui = obj:FindFirstAncestorWhichIsA("ScreenGui")
-            local screenNameLower = parentGui and string.lower(parentGui.Name) or ""
-
-            if (string.find(nameLower, "trade") or string.find(screenNameLower, "trade"))
-                and not string.find(nameLower, "request")
-                and not string.find(nameLower, "invite")
-                and not string.find(nameLower, "notif") then
-                if obj.AbsoluteSize.X >= 220 and obj.AbsoluteSize.Y >= 160 then
-                    if isGuiActuallyVisible(obj) then
-                        return true
+    for _, sg in ipairs(playerGui:GetChildren()) do
+        if sg:IsA("ScreenGui") and sg.Enabled and sg ~= screenGui then
+            local screenNameLower = string.lower(sg.Name)
+            for _, obj in ipairs(sg:GetDescendants()) do
+                if obj:IsA("GuiObject") and obj.Visible then
+                    local nameLower = string.lower(obj.Name)
+                    if (string.find(nameLower, "trade") or string.find(screenNameLower, "trade"))
+                        and not string.find(nameLower, "request")
+                        and not string.find(nameLower, "invite")
+                        and not string.find(nameLower, "notif") then
+                        if obj.AbsoluteSize.X >= 220 and obj.AbsoluteSize.Y >= 160 then
+                            if isGuiActuallyVisible(obj) then
+                                return true
+                            end
+                        end
                     end
                 end
             end
@@ -777,11 +705,11 @@ local function waitForTradeOpen(timeout)
     local elapsed = 0
     while elapsed < timeout do
         if isTradeWindowOpen() then
-            randomDelay(0.55, 0.95)
+            randomDelay(0.8, 1.3)
             return true
         end
-        task.wait(0.3)
-        elapsed = elapsed + 0.3
+        task.wait(0.6)
+        elapsed = elapsed + 0.6
     end
     return false
 end
@@ -790,17 +718,17 @@ local function waitForTradeClose(timeout)
     local elapsed = 0
     while elapsed < timeout do
         if not isTradeWindowOpen() then
-            randomDelay(1.3, 2.2)
+            randomDelay(1.5, 2.4)
             return true
         end
-        task.wait(0.4)
-        elapsed = elapsed + 0.4
+        task.wait(0.7)
+        elapsed = elapsed + 0.7
     end
     return false
 end
 
 -- ==========================================
--- 7. SCANNER UUID & AUTO-HITUNG STOK
+-- 7. SCANNER UUID AMAN (ON-DEMAND, TANPA getgc)
 -- ==========================================
 local function isUUIDFormat(str)
     return type(str) == "string" and string.match(str, "^%x+%-%x+%-%x+%-%x+%-%x+$") ~= nil
@@ -811,48 +739,49 @@ local function collectAvailableUUIDs(targetItemName, quantityNeeded)
     local seen = {}
     local targetLower = string.lower(targetItemName)
 
-    local function tryAddUUID(uuid, itemData)
+    local function tryAddUUID(uuid)
         if not uuid or seen[uuid] or not isUUIDFormat(uuid) then return end
-        if type(itemData) == "table" then
-            if itemData.Favorited == true or itemData.Locked == true or itemData.Equipped == true then
-                return
-            end
-        end
         seen[uuid] = true
         table.insert(uuids, uuid)
     end
 
-    if type(getgc) == "function" then
-        for _, obj in ipairs(getgc(true)) do
-            if type(obj) == "table" then
-                for k, v in pairs(obj) do
-                    if isUUIDFormat(k) and type(v) == "table" then
-                        local nameField = v.Name or v.ItemName or v.Id or v.DisplayName
-                        if type(nameField) == "string" and string.lower(nameField) == targetLower then
-                            tryAddUUID(k, v)
+    local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
+    if playerGui then
+        for _, sg in ipairs(playerGui:GetChildren()) do
+            if sg:IsA("ScreenGui") and sg ~= screenGui then
+                local descendants = sg:GetDescendants()
+                for idx, guiObj in ipairs(descendants) do
+                    if idx % 200 == 0 then
+                        task.wait()
+                    end
+
+                    if isUUIDFormat(guiObj.Name) then
+                        local attrName = guiObj:GetAttribute("ItemName") or guiObj:GetAttribute("Name") or guiObj:GetAttribute("DisplayName")
+                        local isFav = guiObj:GetAttribute("Favorited") == true or guiObj:GetAttribute("Locked") == true
+                        if not isFav then
+                            if type(attrName) == "string" and string.lower(attrName) == targetLower then
+                                tryAddUUID(guiObj.Name)
+                            else
+                                for _, child in ipairs(guiObj:GetChildren()) do
+                                    if child:IsA("TextLabel") and string.lower(child.Text) == targetLower then
+                                        tryAddUUID(guiObj.Name)
+                                        break
+                                    end
+                                end
+                            end
+                        end
+                        if quantityNeeded and #uuids >= quantityNeeded then return uuids end
+                    end
+
+                    local attrUUID = guiObj:GetAttribute("UUID") or guiObj:GetAttribute("Uuid") or guiObj:GetAttribute("ItemUUID")
+                    if isUUIDFormat(attrUUID) then
+                        local attrName = guiObj:GetAttribute("ItemName") or guiObj:GetAttribute("Name")
+                        local isFav = guiObj:GetAttribute("Favorited") == true or guiObj:GetAttribute("Locked") == true
+                        if not isFav and type(attrName) == "string" and string.lower(attrName) == targetLower then
+                            tryAddUUID(attrUUID)
                             if quantityNeeded and #uuids >= quantityNeeded then return uuids end
                         end
                     end
-                end
-
-                local uid = obj.UUID or obj.Uuid or obj.Id
-                local itemName = obj.Name or obj.ItemName or obj.DisplayName
-                if isUUIDFormat(uid) and type(itemName) == "string" and string.lower(itemName) == targetLower then
-                    tryAddUUID(uid, obj)
-                    if quantityNeeded and #uuids >= quantityNeeded then return uuids end
-                end
-            end
-        end
-    end
-
-    local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
-    if playerGui and (not quantityNeeded or #uuids < quantityNeeded) then
-        for _, guiObj in ipairs(playerGui:GetDescendants()) do
-            if isUUIDFormat(guiObj.Name) then
-                local attrName = guiObj:GetAttribute("ItemName") or guiObj:GetAttribute("Name")
-                if type(attrName) == "string" and string.lower(attrName) == targetLower then
-                    tryAddUUID(guiObj.Name, nil)
-                    if quantityNeeded and #uuids >= quantityNeeded then return uuids end
                 end
             end
         end
@@ -919,7 +848,7 @@ scanStockBtn.MouseButton1Click:Connect(function()
 end)
 
 -- ==========================================
--- 8. VALIDASI KESIAPAN PEMBELI & EKSEKUSI TRADE
+-- 8. EKSEKUSI TRADE TANPA TELEPORT (JARAK JAUH)
 -- ==========================================
 local function findPlayerCaseInsensitive(username)
     if not username then return nil end
@@ -960,18 +889,6 @@ local function isBuyerFullyLoaded(buyerPlayer)
     return true, "Siap"
 end
 
-local function teleportToBuyer(buyerPlayer)
-    local myChar = LocalPlayer.Character
-    local buyerChar = buyerPlayer and buyerPlayer.Character
-    if myChar and myChar:FindFirstChild("HumanoidRootPart") and buyerChar and buyerChar:FindFirstChild("HumanoidRootPart") then
-        local offsetX = (math.random() - 0.5) * 1.6
-        myChar.HumanoidRootPart.CFrame = buyerChar.HumanoidRootPart.CFrame * CFrame.new(offsetX, 0, -3.2)
-        randomDelay(0.7, 1.2)
-        return true
-    end
-    return false
-end
-
 local function chunkUUIDs(uuidList, maxPerBatch)
     local batches = {}
     local currentBatch = {}
@@ -994,10 +911,6 @@ local function executeSingleTradeBatch(buyer, category, batchUUIDs, batchIndex, 
         if not waitForTradeClose(CONFIG.TRADE_CLOSE_TIMEOUT) then
             return false, "Timeout layar trade sebelumnya"
         end
-    end
-
-    if not teleportToBuyer(buyer) then
-        return false, "Karakter pembeli belum siap"
     end
 
     updateStatus(string.format("Request trade ke %s (%d/%d)...", buyer.Name, batchIndex, totalBatches), Color3.fromRGB(130, 200, 255))
@@ -1024,20 +937,20 @@ local function executeSingleTradeBatch(buyer, category, batchUUIDs, batchIndex, 
         if addOk then
             insertedCount = insertedCount + 1
         end
-        randomDelay(0.45, 0.85)
+        randomDelay(0.65, 1.15)
     end
 
     if insertedCount == 0 then
         return false, "Tidak ada item masuk slot"
     end
 
-    randomDelay(0.9, 1.5)
+    randomDelay(1.1, 1.8)
     if not isTradeWindowOpen() then
         return false, "Trade batal sebelum Accept"
     end
 
     invokeNet(CONFIG.REMOTES.ACCEPT_TRADE, true)
-    randomDelay(1.3, 2.1)
+    randomDelay(CONFIG.ACCEPT_TO_CONFIRM_MIN, CONFIG.ACCEPT_TO_CONFIRM_MAX)
 
     if not isTradeWindowOpen() then
         return false, "Trade batal sebelum Confirm"
@@ -1088,30 +1001,28 @@ local function processOrder(order)
             STATE.isProcessing = false
             return
         end
-        if teleportToBuyer(buyer) then
-            invokeNet(CONFIG.REMOTES.REQUEST_TRADE, buyer)
-            if waitForTradeOpen(CONFIG.TRADE_OPEN_TIMEOUT) then
-                invokeNet(CONFIG.REMOTES.ADD_TOKEN, totalAmount)
-                randomDelay(1.0, 1.6)
-                invokeNet(CONFIG.REMOTES.ACCEPT_TRADE, true)
-                randomDelay(1.3, 2.0)
-                invokeNet(CONFIG.REMOTES.CONFIRM_TRADE)
-                if waitForTradeClose(CONFIG.TRADE_CLOSE_TIMEOUT) then
-                    STATE.orderRetryTimers[orderKey] = nil
-                    apiCall("/api/orders/complete", "POST", {
-                        order_id = order.order_id,
-                        fulfilled_by = LocalPlayer.Name,
-                        sent_amount = totalAmount,
-                        status = "completed"
-                    })
-                    STATE.completedOrders = STATE.completedOrders + 1
-                    STATE.totalItemsSent = STATE.totalItemsSent + totalAmount
-                    refreshStats()
-                end
-            else
-                STATE.orderRetryTimers[orderKey] = os.clock() + CONFIG.RETRY_COOLDOWN
-                updateStatus(buyer.Name .. " belum acc, coba lagi 15d...", Color3.fromRGB(255, 210, 120))
+        invokeNet(CONFIG.REMOTES.REQUEST_TRADE, buyer)
+        if waitForTradeOpen(CONFIG.TRADE_OPEN_TIMEOUT) then
+            invokeNet(CONFIG.REMOTES.ADD_TOKEN, totalAmount)
+            randomDelay(1.1, 1.8)
+            invokeNet(CONFIG.REMOTES.ACCEPT_TRADE, true)
+            randomDelay(CONFIG.ACCEPT_TO_CONFIRM_MIN, CONFIG.ACCEPT_TO_CONFIRM_MAX)
+            invokeNet(CONFIG.REMOTES.CONFIRM_TRADE)
+            if waitForTradeClose(CONFIG.TRADE_CLOSE_TIMEOUT) then
+                STATE.orderRetryTimers[orderKey] = nil
+                apiCall("/api/orders/complete", "POST", {
+                    order_id = order.order_id,
+                    fulfilled_by = LocalPlayer.Name,
+                    sent_amount = totalAmount,
+                    status = "completed"
+                })
+                STATE.completedOrders = STATE.completedOrders + 1
+                STATE.totalItemsSent = STATE.totalItemsSent + totalAmount
+                refreshStats()
             end
+        else
+            STATE.orderRetryTimers[orderKey] = os.clock() + CONFIG.RETRY_COOLDOWN
+            updateStatus(buyer.Name .. " belum acc, coba lagi...", Color3.fromRGB(255, 210, 120))
         end
         STATE.isProcessing = false
         return
@@ -1172,7 +1083,7 @@ local function processOrder(order)
                     status = "partial_error"
                 })
             else
-                updateStatus(string.format("%s (%s), ulang 15d...", currentBuyer.Name, tostring(res)), Color3.fromRGB(255, 210, 120))
+                updateStatus(string.format("%s (%s), ulang...", currentBuyer.Name, tostring(res)), Color3.fromRGB(255, 210, 120))
             end
 
             refreshStockMonitor()
@@ -1200,23 +1111,9 @@ local function processOrder(order)
 end
 
 -- ==========================================
--- 9. MAIN LOOP (ORDER POLLING & STOCK MONITOR)
+-- 9. MAIN LOOP
 -- ==========================================
-initAntiAFK()
 initAutoReconnect()
-
-task.spawn(function()
-    task.wait(2)
-    refreshStockMonitor()
-end)
-
-task.spawn(function()
-    while task.wait(CONFIG.STOCK_SCAN_INTERVAL) do
-        if not STATE.isProcessing then
-            refreshStockMonitor()
-        end
-    end
-end)
 
 task.spawn(function()
     while task.wait(CONFIG.POLL_INTERVAL) do
@@ -1226,10 +1123,10 @@ task.spawn(function()
                 for _, order in ipairs(data.orders) do
                     if not STATE.enabled then break end
                     processOrder(order)
-                    randomDelay(1.5, 2.5)
+                    randomDelay(2.0, 3.0)
                 end
             else
-                updateStatus("Standby menunggu order...", Color3.fromRGB(148, 226, 213))
+                updateStatus("Standby (Mode Aman)...", Color3.fromRGB(148, 226, 213))
             end
         end
     end
