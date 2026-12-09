@@ -1,8 +1,8 @@
 --[[
-    © 2026 axystore - All Rights Reserved
-    AXYSTORE AUTO-TRADE (SAFE MODE - ANTI-DETECTION)
-    Executor : Delta Executor (Android / Redfinger)
-    Protocol : sleitnick_net@0.2.0
+  © 2026 axystore - All Rights Reserved
+  AXYSTORE SAFE-SEND v2.1 (FISH IT AUTO-TRADE + SMART INVENTORY RESOLVER)
+  Executor : Delta Executor (Android / Redfinger)
+  Protocol : sleitnick_net@0.2.0
 ]]
 
 repeat task.wait() until game:IsLoaded()
@@ -10,10 +10,12 @@ math.randomseed(os.time())
 
 local Players = game:GetService("Players")
 local HttpService = game:GetService("HttpService")
+local VirtualUser = game:GetService("VirtualUser")
 local TeleportService = game:GetService("TeleportService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local GuiService = game:GetService("GuiService")
 local UserInputService = game:GetService("UserInputService")
+local CoreGui = game:GetService("CoreGui")
 
 local LocalPlayer = Players.LocalPlayer
 
@@ -23,30 +25,26 @@ local LocalPlayer = Players.LocalPlayer
 local CONFIG_FILE = "axystore_server_config.json"
 
 local CONFIG = {
-    SERVER_URL = "https://your-app-name.koyeb.app",
+    SERVER_URL = "http://159.65.89.72:2002",
     API_KEY = "AXYSTORE_SECRET_KEY_2026",
 
-    -- Logo Axystore (ID: 76664506737863)
     LOGO_ASSET_ID = "rbxthumb://type=Asset&id=76664506737863&w=150&h=150",
+    LOGO_IMAGE_URL = "",
 
-    POLL_INTERVAL = 10,                           -- Cek order baru tiap 10 detik
-    MAX_SLOTS_PER_TRADE = 20,                     -- Batas maksimal slot per 1x trade Fish It
+    POLL_INTERVAL = 8,
+    MAX_SLOTS_PER_TRADE = 20,
 
-    -- Pengaman Pembeli Masuk Lama & Anti-Cheat Timing
-    BUYER_LOAD_DELAY = 9,                         -- Tunggu 9 detik setelah karakter pembeli spawn
-    TRADE_OPEN_TIMEOUT = 30,                      -- Batas tunggu pembeli acc request trade
-    TRADE_CLOSE_TIMEOUT = 45,                     -- Batas tunggu pembeli confirm trade
-    RETRY_COOLDOWN = 18,                          -- Jeda sebelum kirim ulang request
-    ACCEPT_TO_CONFIRM_MIN = 3.8,                  -- Jeda wajar mengikuti countdown kunci trade
-    ACCEPT_TO_CONFIRM_MAX = 5.2,
+    BUYER_LOAD_DELAY = 8,
+    TRADE_OPEN_TIMEOUT = 30,
+    TRADE_CLOSE_TIMEOUT = 40,
+    RETRY_COOLDOWN = 15,
 
     AUTO_RECONNECT = true,
 
-    -- Pengaturan Peringatan Stok (Cek saat manual / setelah order)
     STOCK_WARNING_THRESHOLD = 100,
+    STOCK_SCAN_INTERVAL = 45,
     STOCK_ALERT_COOLDOWN = 1800,
 
-    -- RemoteFunction (sleitnick_net@0.2.0)
     NET_PACKAGE = "sleitnick_net@0.2.0",
     REMOTES = {
         REQUEST_TRADE = "RF/a829729ff9873abdb761f8d56d7380cabd1ae5d40711fbe11ebbe54d62f90af6",
@@ -63,9 +61,44 @@ local CONFIG = {
         ["runic_enchant_stone"]   = { category = "Enchant Stones", name = "Runic Enchant Stone" },
         ["candy_enchant_stone"]   = { category = "Enchant Stones", name = "Candy Enchant Stone" },
         ["eggy_enchant_stone"]    = { category = "Enchant Stones", name = "Eggy Enchant Stone" },
-        ["blob"]                  = { category = "Fish", name = "Blob" },
-        ["blob_shark"]            = { category = "Fish", name = "Blob Shark" },
-        ["token_plaza"]           = { category = "Currency", name = "Token Plaza" },
+        ["blob"]                  = { category = "Fish",           name = "Blob" },
+        ["blob_shark"]            = { category = "Fish",           name = "Blob Shark" },
+        ["token_plaza"]           = { category = "Currency",       name = "Token Plaza" },
+    },
+
+    -- Alias nama Bahasa Inggris, slug ID, dan terjemahan Bahasa Indonesia di Fish It
+    ITEM_ALIASES = {
+        ["Enchant Stone"] = {
+            "enchant stone", "enchant_stone", "enchantstone",
+            "batu pesona", "batu sihir", "batu enchant"
+        },
+        ["Super Enchant Stone"] = {
+            "super enchant stone", "super_enchant_stone", "superenchantstone",
+            "batu pesona super", "batu super enchant"
+        },
+        ["Evolved Enchant Stone"] = {
+            "evolved enchant stone", "evolved_enchant_stone", "evolvedenchantstone",
+            "batu pesona berevolusi", "batu pesona evolusi", "batu evolved enchant"
+        },
+        ["Runic Enchant Stone"] = {
+            "runic enchant stone", "runic_enchant_stone", "runicenchantstone",
+            "batu pesona runik", "batu pesona rune"
+        },
+        ["Candy Enchant Stone"] = {
+            "candy enchant stone", "candy_enchant_stone", "candyenchantstone",
+            "batu pesona permen"
+        },
+        ["Eggy Enchant Stone"] = {
+            "eggy enchant stone", "eggy_enchant_stone", "eggyenchantstone",
+            "batu pesona telur"
+        },
+        ["Blob"] = {
+            "blob", "ikan blob", "gumpalan"
+        },
+        ["Blob Shark"] = {
+            "blob shark", "blob_shark", "blobshark",
+            "hiu blob", "hiu gumpal", "hiu gumpalan", "ikan hiu blob"
+        },
     }
 }
 
@@ -83,7 +116,7 @@ local function loadSavedServerConfig()
                 return HttpService:JSONDecode(raw)
             end)
             if decOk and type(data) == "table" then
-                if data.server_url and data.server_url ~= "" then
+                if data.server_url and data.server_url ~= "" and not string.find(data.server_url, "your%-app%-name") then
                     CONFIG.SERVER_URL = normalizeUrl(data.server_url)
                 end
                 if data.api_key and data.api_key ~= "" then
@@ -116,6 +149,7 @@ local STATE = {
     isProcessing = false,
     completedOrders = 0,
     totalItemsSent = 0,
+    totalScannedItems = 0,
     evoStock = 0,
     blobSharkStock = 0,
     lastLowStockAlertTime = 0,
@@ -142,9 +176,16 @@ Players.PlayerRemoving:Connect(function(plr)
 end)
 
 -- ==========================================
--- 2. HTTP REQUEST WRAPPER
+-- 2. HTTP REQUEST WRAPPER & LOADER LOGO
 -- ==========================================
 local httpRequest = request or http_request or (syn and syn.request)
+
+local function resolveLogoImage()
+    if CONFIG.LOGO_ASSET_ID and CONFIG.LOGO_ASSET_ID ~= "" then
+        return CONFIG.LOGO_ASSET_ID
+    end
+    return ""
+end
 
 local function apiCall(endpoint, method, bodyTable)
     if not httpRequest or CONFIG.SERVER_URL == "" then
@@ -175,9 +216,10 @@ local function apiCall(endpoint, method, bodyTable)
 end
 
 -- ==========================================
--- 3. FLOATING GUI + LOGO MINIMIZE (TANPA CoreGui)
+-- 3. PEMBUATAN FLOATING GUI + LOGO MINIMIZE
 -- ==========================================
 local guiParent = (type(gethui) == "function" and gethui())
+    or CoreGui
     or LocalPlayer:WaitForChild("PlayerGui")
 
 local oldGui = guiParent:FindFirstChild("AxystoreControlPanel")
@@ -253,7 +295,6 @@ headerLogo.Position = UDim2.new(0, 8, 0.5, -11)
 headerLogo.BackgroundColor3 = Color3.fromRGB(30, 36, 54)
 headerLogo.BorderSizePixel = 0
 headerLogo.ScaleType = Enum.ScaleType.Crop
-headerLogo.Image = CONFIG.LOGO_ASSET_ID
 headerLogo.Parent = header
 
 local headerLogoCorner = Instance.new("UICorner")
@@ -292,7 +333,6 @@ miniLogoBtn.Position = UDim2.new(0.03, 0, 0.14, 0)
 miniLogoBtn.BackgroundColor3 = Color3.fromRGB(16, 20, 32)
 miniLogoBtn.BorderSizePixel = 0
 miniLogoBtn.ScaleType = Enum.ScaleType.Crop
-miniLogoBtn.Image = CONFIG.LOGO_ASSET_ID
 miniLogoBtn.Visible = false
 miniLogoBtn.Parent = screenGui
 
@@ -304,6 +344,24 @@ local miniLogoStroke = Instance.new("UIStroke")
 miniLogoStroke.Color = Color3.fromRGB(56, 189, 248)
 miniLogoStroke.Thickness = 2.2
 miniLogoStroke.Parent = miniLogoBtn
+
+local miniFallbackText = Instance.new("TextLabel")
+miniFallbackText.Size = UDim2.new(1, 0, 1, 0)
+miniFallbackText.BackgroundTransparency = 1
+miniFallbackText.Text = "AXY"
+miniFallbackText.TextColor3 = Color3.fromRGB(125, 211, 252)
+miniFallbackText.Font = Enum.Font.GothamBlack
+miniFallbackText.TextSize = 15
+miniFallbackText.Parent = miniLogoBtn
+
+task.spawn(function()
+    local resolved = resolveLogoImage()
+    if resolved ~= "" then
+        miniLogoBtn.Image = resolved
+        headerLogo.Image = resolved
+        miniFallbackText.Visible = false
+    end
+end)
 
 makeDraggable(header, mainFrame)
 
@@ -386,7 +444,7 @@ local stockLabel = Instance.new("TextLabel")
 stockLabel.Size = UDim2.new(1, -12, 1, 0)
 stockLabel.Position = UDim2.new(0, 6, 0, 0)
 stockLabel.BackgroundTransparency = 1
-stockLabel.Text = "Stok: Tekan Hitung Stok (Mode Aman)"
+stockLabel.Text = "Stok: Menghitung Evo & Blob Shark..."
 stockLabel.TextColor3 = Color3.fromRGB(125, 211, 252)
 stockLabel.Font = Enum.Font.GothamBold
 stockLabel.TextSize = 11
@@ -408,7 +466,7 @@ local statusLabel = Instance.new("TextLabel")
 statusLabel.Size = UDim2.new(1, -12, 1, -6)
 statusLabel.Position = UDim2.new(0, 6, 0, 3)
 statusLabel.BackgroundTransparency = 1
-statusLabel.Text = "Status: Standby (Mode Aman)..."
+statusLabel.Text = "Status: Standby menunggu order..."
 statusLabel.TextColor3 = Color3.fromRGB(148, 226, 213)
 statusLabel.Font = Enum.Font.GothamMedium
 statusLabel.TextSize = 11
@@ -421,7 +479,7 @@ local statsLabel = Instance.new("TextLabel")
 statsLabel.Size = UDim2.new(1, -20, 0, 18)
 statsLabel.Position = UDim2.new(0, 10, 0, 152)
 statsLabel.BackgroundTransparency = 1
-statsLabel.Text = string.format("Akun: %s | Selesai: 0 (0 item)", LocalPlayer.Name)
+statsLabel.Text = string.format("Akun: %s | Terbaca: 0 ID item", LocalPlayer.Name)
 statsLabel.TextColor3 = Color3.fromRGB(180, 190, 215)
 statsLabel.Font = Enum.Font.Gotham
 statsLabel.TextSize = 10
@@ -455,7 +513,7 @@ urlInput.Size = UDim2.new(1, -68, 0, 24)
 urlInput.Position = UDim2.new(0, 6, 0, 19)
 urlInput.BackgroundColor3 = Color3.fromRGB(14, 17, 26)
 urlInput.Text = CONFIG.SERVER_URL
-urlInput.PlaceholderText = "https://link-koyeb-atau-vps.com"
+urlInput.PlaceholderText = "http://159.65.89.72:2002"
 urlInput.TextColor3 = Color3.fromRGB(235, 240, 255)
 urlInput.PlaceholderColor3 = Color3.fromRGB(110, 120, 145)
 urlInput.Font = Enum.Font.Gotham
@@ -552,9 +610,9 @@ end
 
 local function refreshStats()
     statsLabel.Text = string.format(
-        "Akun: %s | Selesai: %d (%d item)",
+        "Akun: %s | Terbaca: %d ID | Terkirim: %d",
         LocalPlayer.Name,
-        STATE.completedOrders,
+        STATE.totalScannedItems,
         STATE.totalItemsSent
     )
 end
@@ -565,7 +623,7 @@ toggleBtn.MouseButton1Click:Connect(function()
         toggleBtn.BackgroundColor3 = Color3.fromRGB(16, 185, 129)
         toggleBtn.Text = "AUTO-TRADE: AKTIF (SAFE)"
         miniLogoStroke.Color = Color3.fromRGB(56, 189, 248)
-        updateStatus("Standby (Mode Aman)...", Color3.fromRGB(148, 226, 213))
+        updateStatus("Standby menunggu order...", Color3.fromRGB(148, 226, 213))
     else
         toggleBtn.BackgroundColor3 = Color3.fromRGB(220, 53, 69)
         toggleBtn.Text = "AUTO-TRADE: JEDA (OFF)"
@@ -579,14 +637,14 @@ saveUrlBtn.MouseButton1Click:Connect(function()
     urlInput.Text = CONFIG.SERVER_URL
     saveUrlBtn.Text = "OK!"
     saveUrlBtn.BackgroundColor3 = Color3.fromRGB(16, 185, 129)
-    updateStatus("Link server disimpan! Mengecek...", Color3.fromRGB(125, 211, 252))
+    updateStatus("Link server disimpan! Mengecek koneksi...", Color3.fromRGB(125, 211, 252))
 
     task.spawn(function()
         local res = apiCall("/api/orders/pending?warehouse=" .. LocalPlayer.Name, "GET")
         if res then
-            updateStatus("Server baru terhubung!", Color3.fromRGB(110, 231, 183))
+            updateStatus("Server terhubung!", Color3.fromRGB(110, 231, 183))
         else
-            updateStatus("Link tersimpan, server belum merespons.", Color3.fromRGB(255, 200, 110))
+            updateStatus("Link tersimpan, tapi server belum merespons.", Color3.fromRGB(255, 200, 110))
         end
         task.wait(2)
         saveUrlBtn.Text = "Simpan"
@@ -614,7 +672,7 @@ pingBtn.MouseButton1Click:Connect(function()
 end)
 
 -- ==========================================
--- 5. HELPER JEDA ACAK, REMOTE & AUTO-RECONNECT
+-- 5. HELPER JEDA ACAK, REMOTE & ANTI-AFK
 -- ==========================================
 local function randomDelay(minSec, maxSec)
     local duration = minSec + (math.random() * (maxSec - minSec))
@@ -645,13 +703,29 @@ local function invokeNet(remoteName, ...)
     end)
 end
 
+local function initAntiAFK()
+    LocalPlayer.Idled:Connect(function()
+        VirtualUser:CaptureController()
+        VirtualUser:ClickButton2(Vector2.new())
+    end)
+
+    task.spawn(function()
+        while task.wait(math.random(480, 660)) do
+            pcall(function()
+                VirtualUser:CaptureController()
+                VirtualUser:ClickButton2(Vector2.new())
+            end)
+        end
+    end)
+end
+
 local function initAutoReconnect()
     if not CONFIG.AUTO_RECONNECT then return end
 
     GuiService.ErrorMessageChanged:Connect(function(errMsg)
         if errMsg and errMsg ~= "" then
             updateStatus("Terputus! Rejoin otomatis...", Color3.fromRGB(255, 200, 100))
-            task.wait(6)
+            task.wait(5)
             TeleportService:Teleport(game.PlaceId, LocalPlayer)
         end
     end)
@@ -678,21 +752,19 @@ local function isTradeWindowOpen()
     local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
     if not playerGui then return false end
 
-    for _, sg in ipairs(playerGui:GetChildren()) do
-        if sg:IsA("ScreenGui") and sg.Enabled and sg ~= screenGui then
-            local screenNameLower = string.lower(sg.Name)
-            for _, obj in ipairs(sg:GetDescendants()) do
-                if obj:IsA("GuiObject") and obj.Visible then
-                    local nameLower = string.lower(obj.Name)
-                    if (string.find(nameLower, "trade") or string.find(screenNameLower, "trade"))
-                        and not string.find(nameLower, "request")
-                        and not string.find(nameLower, "invite")
-                        and not string.find(nameLower, "notif") then
-                        if obj.AbsoluteSize.X >= 220 and obj.AbsoluteSize.Y >= 160 then
-                            if isGuiActuallyVisible(obj) then
-                                return true
-                            end
-                        end
+    for _, obj in ipairs(playerGui:GetDescendants()) do
+        if obj:IsA("GuiObject") and obj.Visible and not obj:IsDescendantOf(screenGui) then
+            local nameLower = string.lower(obj.Name)
+            local parentGui = obj:FindFirstAncestorWhichIsA("ScreenGui")
+            local screenNameLower = parentGui and string.lower(parentGui.Name) or ""
+
+            if (string.find(nameLower, "trade") or string.find(screenNameLower, "trade"))
+                and not string.find(nameLower, "request")
+                and not string.find(nameLower, "invite")
+                and not string.find(nameLower, "notif") then
+                if obj.AbsoluteSize.X >= 220 and obj.AbsoluteSize.Y >= 160 then
+                    if isGuiActuallyVisible(obj) then
+                        return true
                     end
                 end
             end
@@ -705,11 +777,11 @@ local function waitForTradeOpen(timeout)
     local elapsed = 0
     while elapsed < timeout do
         if isTradeWindowOpen() then
-            randomDelay(0.8, 1.3)
+            randomDelay(0.55, 0.95)
             return true
         end
-        task.wait(0.6)
-        elapsed = elapsed + 0.6
+        task.wait(0.3)
+        elapsed = elapsed + 0.3
     end
     return false
 end
@@ -718,71 +790,216 @@ local function waitForTradeClose(timeout)
     local elapsed = 0
     while elapsed < timeout do
         if not isTradeWindowOpen() then
-            randomDelay(1.5, 2.4)
+            randomDelay(1.3, 2.2)
             return true
         end
-        task.wait(0.7)
-        elapsed = elapsed + 0.7
+        task.wait(0.4)
+        elapsed = elapsed + 0.4
     end
     return false
 end
 
 -- ==========================================
--- 7. SCANNER UUID AMAN (ON-DEMAND, TANPA getgc)
+-- 7. SMART SCANNER INVENTORY FISH IT (ID + BAHASA INDONESIA + UUID)
 -- ==========================================
-local function isUUIDFormat(str)
-    return type(str) == "string" and string.match(str, "^%x+%-%x+%-%x+%-%x+%-%x+$") ~= nil
-end
+local ITEM_ID_REGISTRY = {} -- [tostring(id)] = "Enchant Stone"
+local REGISTRY_BUILT = false
 
-local function collectAvailableUUIDs(targetItemName, quantityNeeded)
-    local uuids = {}
-    local seen = {}
-    local targetLower = string.lower(targetItemName)
+local function buildItemIdRegistry()
+    if REGISTRY_BUILT then return end
+    REGISTRY_BUILT = true
 
-    local function tryAddUUID(uuid)
-        if not uuid or seen[uuid] or not isUUIDFormat(uuid) then return end
-        seen[uuid] = true
-        table.insert(uuids, uuid)
+    local function registerDef(def)
+        if type(def) ~= "table" then return end
+        local rawName = def.Name or def.ItemName or def.DisplayName or def.Title
+        local rawId = def.Id or def.ItemId or def.Key or def.Slug
+        if type(rawName) == "string" and rawId ~= nil then
+            local idStr = tostring(rawId)
+            if #idStr < 24 then
+                ITEM_ID_REGISTRY[idStr] = rawName
+                ITEM_ID_REGISTRY[string.lower(idStr)] = rawName
+            end
+        end
     end
 
-    local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
-    if playerGui then
-        for _, sg in ipairs(playerGui:GetChildren()) do
-            if sg:IsA("ScreenGui") and sg ~= screenGui then
-                local descendants = sg:GetDescendants()
-                for idx, guiObj in ipairs(descendants) do
-                    if idx % 200 == 0 then
-                        task.wait()
-                    end
-
-                    if isUUIDFormat(guiObj.Name) then
-                        local attrName = guiObj:GetAttribute("ItemName") or guiObj:GetAttribute("Name") or guiObj:GetAttribute("DisplayName")
-                        local isFav = guiObj:GetAttribute("Favorited") == true or guiObj:GetAttribute("Locked") == true
-                        if not isFav then
-                            if type(attrName) == "string" and string.lower(attrName) == targetLower then
-                                tryAddUUID(guiObj.Name)
-                            else
-                                for _, child in ipairs(guiObj:GetChildren()) do
-                                    if child:IsA("TextLabel") and string.lower(child.Text) == targetLower then
-                                        tryAddUUID(guiObj.Name)
-                                        break
-                                    end
+    -- 1. Baca ModuleScript database item di ReplicatedStorage
+    for _, inst in ipairs(ReplicatedStorage:GetDescendants()) do
+        if inst:IsA("ModuleScript") then
+            local n = string.lower(inst.Name)
+            if string.find(n, "item") or string.find(n, "fish") or string.find(n, "enchant")
+                or string.find(n, "stone") or string.find(n, "data") or string.find(n, "catalog") then
+                local ok, mod = pcall(require, inst)
+                if ok and type(mod) == "table" then
+                    for k, v in pairs(mod) do
+                        if type(v) == "table" then
+                            if v.Id == nil and (type(k) == "number" or (type(k) == "string" and #k < 24)) then
+                                local nameVal = v.Name or v.ItemName or v.DisplayName
+                                if type(nameVal) == "string" then
+                                    ITEM_ID_REGISTRY[tostring(k)] = nameVal
+                                    ITEM_ID_REGISTRY[string.lower(tostring(k))] = nameVal
                                 end
                             end
-                        end
-                        if quantityNeeded and #uuids >= quantityNeeded then return uuids end
-                    end
-
-                    local attrUUID = guiObj:GetAttribute("UUID") or guiObj:GetAttribute("Uuid") or guiObj:GetAttribute("ItemUUID")
-                    if isUUIDFormat(attrUUID) then
-                        local attrName = guiObj:GetAttribute("ItemName") or guiObj:GetAttribute("Name")
-                        local isFav = guiObj:GetAttribute("Favorited") == true or guiObj:GetAttribute("Locked") == true
-                        if not isFav and type(attrName) == "string" and string.lower(attrName) == targetLower then
-                            tryAddUUID(attrUUID)
-                            if quantityNeeded and #uuids >= quantityNeeded then return uuids end
+                            registerDef(v)
+                            if type(v.Data) == "table" then
+                                registerDef(v.Data)
+                            end
                         end
                     end
                 end
+            end
+        end
+    end
+
+    -- 2. Lengkapi dari tabel definisi di memori (getgc)
+    if type(getgc) == "function" then
+        for _, obj in ipairs(getgc(true)) do
+            if type(obj) == "table" then
+                if obj.Id ~= nil and (obj.Name ~= nil or obj.ItemName ~= nil) and obj.UUID == nil and obj.Uuid == nil then
+                    registerDef(obj)
+                end
+            end
+        end
+    end
+end
+
+local function isValidInstanceUUID(str)
+    if type(str) ~= "string" then return false end
+    if string.match(str, "^%x+%-%x+%-%x+%-%x+%-%x+$") then
+        return true
+    end
+    if #str >= 20 and string.match(str, "^[%x%-_]+$") then
+        return true
+    end
+    return false
+end
+
+local function matchesTargetItem(rawCandidate, targetCanonicalName)
+    if rawCandidate == nil then return false end
+    local strVal = tostring(rawCandidate)
+
+    -- Resolusi ID angka/slug Fish It -> Nama Inggris
+    local mappedName = ITEM_ID_REGISTRY[strVal] or ITEM_ID_REGISTRY[string.lower(strVal)]
+    local checkLower = string.lower(mappedName or strVal)
+    local targetLower = string.lower(targetCanonicalName)
+
+    if checkLower == targetLower then
+        return true
+    end
+
+    local aliases = CONFIG.ITEM_ALIASES[targetCanonicalName]
+    if aliases then
+        for _, alias in ipairs(aliases) do
+            if checkLower == alias or string.find(checkLower, alias, 1, true) then
+                return true
+            end
+        end
+    end
+
+    return false
+end
+
+local function collectAllInventoryEntries()
+    buildItemIdRegistry()
+
+    local allEntries = {}
+    local seenUUID = {}
+
+    local function pushEntry(uuid, itemTable, fallbackNameOrId)
+        if not isValidInstanceUUID(uuid) or seenUUID[uuid] then return end
+        local isLocked = false
+        local resolvedRaw = fallbackNameOrId
+
+        if type(itemTable) == "table" then
+            if itemTable.Favorited == true or itemTable.Locked == true or itemTable.Equipped == true
+                or itemTable.IsFavorited == true or itemTable.IsLocked == true then
+                isLocked = true
+            end
+            resolvedRaw = itemTable.Name
+                or itemTable.ItemName
+                or itemTable.DisplayName
+                or itemTable.Id
+                or itemTable.ItemId
+                or itemTable.Key
+                or resolvedRaw
+        end
+
+        seenUUID[uuid] = true
+        table.insert(allEntries, {
+            uuid = uuid,
+            rawId = resolvedRaw,
+            locked = isLocked,
+        })
+    end
+
+    -- LAYER 1: Scan memori (Replion Inventory / PlayerData) via getgc
+    if type(getgc) == "function" then
+        for _, obj in ipairs(getgc(true)) do
+            if type(obj) == "table" then
+                for k, v in pairs(obj) do
+                    if isValidInstanceUUID(k) then
+                        if type(v) == "table" then
+                            pushEntry(k, v, nil)
+                        elseif type(v) == "string" or type(v) == "number" then
+                            pushEntry(k, nil, v)
+                        end
+                    end
+                end
+
+                local uid = rawget(obj, "UUID") or rawget(obj, "Uuid") or rawget(obj, "uuid") or rawget(obj, "Guid") or rawget(obj, "GUID")
+                if isValidInstanceUUID(uid) then
+                    pushEntry(uid, obj, nil)
+                end
+            end
+        end
+    end
+
+    -- LAYER 2: Scan Attributes / Value objects di LocalPlayer & ReplicatedStorage
+    for _, root in ipairs({ LocalPlayer, ReplicatedStorage }) do
+        for _, inst in ipairs(root:GetDescendants()) do
+            if isValidInstanceUUID(inst.Name) then
+                local attrId = inst:GetAttribute("Id") or inst:GetAttribute("ItemId") or inst:GetAttribute("Name") or inst:GetAttribute("ItemName")
+                if attrId ~= nil then
+                    pushEntry(inst.Name, nil, attrId)
+                end
+            end
+        end
+    end
+
+    -- LAYER 3: Scan Backpack / Inventory UI di PlayerGui (mendukung teks Bahasa Indonesia & Inggris)
+    local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
+    if playerGui then
+        for _, guiObj in ipairs(playerGui:GetDescendants()) do
+            if not guiObj:IsDescendantOf(screenGui) and isValidInstanceUUID(guiObj.Name) then
+                local attrName = guiObj:GetAttribute("ItemName") or guiObj:GetAttribute("Name") or guiObj:GetAttribute("Id")
+                if attrName == nil then
+                    for _, child in ipairs(guiObj:GetDescendants()) do
+                        if child:IsA("TextLabel") and child.Text ~= "" and not string.match(child.Text, "^[xX%d%s%.%,]+$") then
+                            attrName = child.Text
+                            break
+                        end
+                    end
+                end
+                if attrName ~= nil then
+                    pushEntry(guiObj.Name, nil, attrName)
+                end
+            end
+        end
+    end
+
+    STATE.totalScannedItems = #allEntries
+    refreshStats()
+    return allEntries
+end
+
+local function collectAvailableUUIDs(targetItemName, quantityNeeded)
+    local allEntries = collectAllInventoryEntries()
+    local uuids = {}
+
+    for _, entry in ipairs(allEntries) do
+        if not entry.locked and matchesTargetItem(entry.rawId, targetItemName) then
+            table.insert(uuids, entry.uuid)
+            if quantityNeeded and #uuids >= quantityNeeded then
+                return uuids
             end
         end
     end
@@ -791,11 +1008,22 @@ local function collectAvailableUUIDs(targetItemName, quantityNeeded)
 end
 
 local function refreshStockMonitor()
-    local evoUUIDs = collectAvailableUUIDs("Evolved Enchant Stone", nil)
-    local sharkUUIDs = collectAvailableUUIDs("Blob Shark", nil)
+    local allEntries = collectAllInventoryEntries()
+    local evoCount = 0
+    local sharkCount = 0
 
-    STATE.evoStock = #evoUUIDs
-    STATE.blobSharkStock = #sharkUUIDs
+    for _, entry in ipairs(allEntries) do
+        if not entry.locked then
+            if matchesTargetItem(entry.rawId, "Evolved Enchant Stone") then
+                evoCount = evoCount + 1
+            elseif matchesTargetItem(entry.rawId, "Blob Shark") then
+                sharkCount = sharkCount + 1
+            end
+        end
+    end
+
+    STATE.evoStock = evoCount
+    STATE.blobSharkStock = sharkCount
 
     local limit = CONFIG.STOCK_WARNING_THRESHOLD
     local isEvoLow = STATE.evoStock < limit
@@ -841,14 +1069,14 @@ scanStockBtn.MouseButton1Click:Connect(function()
     scanStockBtn.Text = "Menghitung..."
     task.spawn(function()
         refreshStockMonitor()
-        scanStockBtn.Text = "Stok Diperbarui!"
+        scanStockBtn.Text = string.format("Terbaca %d Item!", STATE.totalScannedItems)
         task.wait(2)
         scanStockBtn.Text = "Hitung Stok Sekarang"
     end)
 end)
 
 -- ==========================================
--- 8. EKSEKUSI TRADE TANPA TELEPORT (JARAK JAUH)
+-- 8. VALIDASI KESIAPAN PEMBELI & EKSEKUSI TRADE
 -- ==========================================
 local function findPlayerCaseInsensitive(username)
     if not username then return nil end
@@ -889,6 +1117,18 @@ local function isBuyerFullyLoaded(buyerPlayer)
     return true, "Siap"
 end
 
+local function teleportToBuyer(buyerPlayer)
+    local myChar = LocalPlayer.Character
+    local buyerChar = buyerPlayer and buyerPlayer.Character
+    if myChar and myChar:FindFirstChild("HumanoidRootPart") and buyerChar and buyerChar:FindFirstChild("HumanoidRootPart") then
+        local offsetX = (math.random() - 0.5) * 1.6
+        myChar.HumanoidRootPart.CFrame = buyerChar.HumanoidRootPart.CFrame * CFrame.new(offsetX, 0, -3.2)
+        randomDelay(0.7, 1.2)
+        return true
+    end
+    return false
+end
+
 local function chunkUUIDs(uuidList, maxPerBatch)
     local batches = {}
     local currentBatch = {}
@@ -911,6 +1151,10 @@ local function executeSingleTradeBatch(buyer, category, batchUUIDs, batchIndex, 
         if not waitForTradeClose(CONFIG.TRADE_CLOSE_TIMEOUT) then
             return false, "Timeout layar trade sebelumnya"
         end
+    end
+
+    if not teleportToBuyer(buyer) then
+        return false, "Karakter pembeli belum siap"
     end
 
     updateStatus(string.format("Request trade ke %s (%d/%d)...", buyer.Name, batchIndex, totalBatches), Color3.fromRGB(130, 200, 255))
@@ -937,20 +1181,20 @@ local function executeSingleTradeBatch(buyer, category, batchUUIDs, batchIndex, 
         if addOk then
             insertedCount = insertedCount + 1
         end
-        randomDelay(0.65, 1.15)
+        randomDelay(0.45, 0.85)
     end
 
     if insertedCount == 0 then
         return false, "Tidak ada item masuk slot"
     end
 
-    randomDelay(1.1, 1.8)
+    randomDelay(0.9, 1.5)
     if not isTradeWindowOpen() then
         return false, "Trade batal sebelum Accept"
     end
 
     invokeNet(CONFIG.REMOTES.ACCEPT_TRADE, true)
-    randomDelay(CONFIG.ACCEPT_TO_CONFIRM_MIN, CONFIG.ACCEPT_TO_CONFIRM_MAX)
+    randomDelay(1.3, 2.1)
 
     if not isTradeWindowOpen() then
         return false, "Trade batal sebelum Confirm"
@@ -1001,28 +1245,30 @@ local function processOrder(order)
             STATE.isProcessing = false
             return
         end
-        invokeNet(CONFIG.REMOTES.REQUEST_TRADE, buyer)
-        if waitForTradeOpen(CONFIG.TRADE_OPEN_TIMEOUT) then
-            invokeNet(CONFIG.REMOTES.ADD_TOKEN, totalAmount)
-            randomDelay(1.1, 1.8)
-            invokeNet(CONFIG.REMOTES.ACCEPT_TRADE, true)
-            randomDelay(CONFIG.ACCEPT_TO_CONFIRM_MIN, CONFIG.ACCEPT_TO_CONFIRM_MAX)
-            invokeNet(CONFIG.REMOTES.CONFIRM_TRADE)
-            if waitForTradeClose(CONFIG.TRADE_CLOSE_TIMEOUT) then
-                STATE.orderRetryTimers[orderKey] = nil
-                apiCall("/api/orders/complete", "POST", {
-                    order_id = order.order_id,
-                    fulfilled_by = LocalPlayer.Name,
-                    sent_amount = totalAmount,
-                    status = "completed"
-                })
-                STATE.completedOrders = STATE.completedOrders + 1
-                STATE.totalItemsSent = STATE.totalItemsSent + totalAmount
-                refreshStats()
+        if teleportToBuyer(buyer) then
+            invokeNet(CONFIG.REMOTES.REQUEST_TRADE, buyer)
+            if waitForTradeOpen(CONFIG.TRADE_OPEN_TIMEOUT) then
+                invokeNet(CONFIG.REMOTES.ADD_TOKEN, totalAmount)
+                randomDelay(1.0, 1.6)
+                invokeNet(CONFIG.REMOTES.ACCEPT_TRADE, true)
+                randomDelay(1.3, 2.0)
+                invokeNet(CONFIG.REMOTES.CONFIRM_TRADE)
+                if waitForTradeClose(CONFIG.TRADE_CLOSE_TIMEOUT) then
+                    STATE.orderRetryTimers[orderKey] = nil
+                    apiCall("/api/orders/complete", "POST", {
+                        order_id = order.order_id,
+                        fulfilled_by = LocalPlayer.Name,
+                        sent_amount = totalAmount,
+                        status = "completed"
+                    })
+                    STATE.completedOrders = STATE.completedOrders + 1
+                    STATE.totalItemsSent = STATE.totalItemsSent + totalAmount
+                    refreshStats()
+                end
+            else
+                STATE.orderRetryTimers[orderKey] = os.clock() + CONFIG.RETRY_COOLDOWN
+                updateStatus(buyer.Name .. " belum acc, coba lagi 15d...", Color3.fromRGB(255, 210, 120))
             end
-        else
-            STATE.orderRetryTimers[orderKey] = os.clock() + CONFIG.RETRY_COOLDOWN
-            updateStatus(buyer.Name .. " belum acc, coba lagi...", Color3.fromRGB(255, 210, 120))
         end
         STATE.isProcessing = false
         return
@@ -1083,7 +1329,7 @@ local function processOrder(order)
                     status = "partial_error"
                 })
             else
-                updateStatus(string.format("%s (%s), ulang...", currentBuyer.Name, tostring(res)), Color3.fromRGB(255, 210, 120))
+                updateStatus(string.format("%s (%s), ulang 15d...", currentBuyer.Name, tostring(res)), Color3.fromRGB(255, 210, 120))
             end
 
             refreshStockMonitor()
@@ -1111,9 +1357,23 @@ local function processOrder(order)
 end
 
 -- ==========================================
--- 9. MAIN LOOP
+-- 9. MAIN LOOP (ORDER POLLING & STOCK MONITOR)
 -- ==========================================
+initAntiAFK()
 initAutoReconnect()
+
+task.spawn(function()
+    task.wait(2)
+    refreshStockMonitor()
+end)
+
+task.spawn(function()
+    while task.wait(CONFIG.STOCK_SCAN_INTERVAL) do
+        if not STATE.isProcessing then
+            refreshStockMonitor()
+        end
+    end
+end)
 
 task.spawn(function()
     while task.wait(CONFIG.POLL_INTERVAL) do
@@ -1123,10 +1383,10 @@ task.spawn(function()
                 for _, order in ipairs(data.orders) do
                     if not STATE.enabled then break end
                     processOrder(order)
-                    randomDelay(2.0, 3.0)
+                    randomDelay(1.5, 2.5)
                 end
             else
-                updateStatus("Standby (Mode Aman)...", Color3.fromRGB(148, 226, 213))
+                updateStatus("Standby menunggu order...", Color3.fromRGB(148, 226, 213))
             end
         end
     end
