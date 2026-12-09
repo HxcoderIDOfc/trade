@@ -1,6 +1,6 @@
 --[[
   © 2026 axystore - All Rights Reserved
-  AXYSTORE SAFE v2.8 (MULTI-PAGE: AUTO + MANUAL KIRIM + CEK ENCHANT)
+  AXYSTORE SAFE v2.9 (NO-BAG MEMORY SCANNER + AUTO-TRADE + KIRIM MANUAL + CEK ENCHANT)
   Executor : Delta Executor (Android / Redfinger)
   Protocol : sleitnick_net@0.2.0
 ]]
@@ -8,18 +8,14 @@
 repeat task.wait() until game:IsLoaded()
 math.randomseed(os.time())
 
--- Hentikan instance script lama secara bersih jika dijalankan ulang
-if type(_G.AxystoreCleanup) == "function" then
-    pcall(_G.AxystoreCleanup)
-end
-
 local Players = game:GetService("Players")
 local HttpService = game:GetService("HttpService")
+local VirtualUser = game:GetService("VirtualUser")
 local TeleportService = game:GetService("TeleportService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local GuiService = game:GetService("GuiService")
 local UserInputService = game:GetService("UserInputService")
-local Workspace = game:GetService("Workspace")
+local CoreGui = game:GetService("CoreGui")
 
 local LocalPlayer = Players.LocalPlayer
 
@@ -32,11 +28,14 @@ local CONFIG = {
     SERVER_URL = "http://159.65.89.72:2002",
     API_KEY = "AXYSTORE_SECRET_KEY_2026",
 
+    -- Logo Axystore
     LOGO_ASSET_ID = "rbxthumb://type=Asset&id=76664506737863&w=150&h=150",
+    LOGO_IMAGE_URL = "",
 
     POLL_INTERVAL = 8,
     MAX_SLOTS_PER_TRADE = 20,
 
+    -- Pengaman Pembeli Masuk Lama / Lag
     BUYER_LOAD_DELAY = 8,
     TRADE_OPEN_TIMEOUT = 30,
     TRADE_CLOSE_TIMEOUT = 40,
@@ -44,9 +43,12 @@ local CONFIG = {
 
     AUTO_RECONNECT = true,
 
+    -- Pengaturan Auto-Stock Warning
     STOCK_WARNING_THRESHOLD = 100,
+    STOCK_SCAN_INTERVAL = 45,
     STOCK_ALERT_COOLDOWN = 1800,
 
+    -- RemoteFunction hasil tangkapan SimpleSpy (sleitnick_net@0.2.0)
     NET_PACKAGE = "sleitnick_net@0.2.0",
     REMOTES = {
         REQUEST_TRADE = "RF/a829729ff9873abdb761f8d56d7380cabd1ae5d40711fbe11ebbe54d62f90af6",
@@ -56,6 +58,7 @@ local CONFIG = {
         CONFIRM_TRADE = "RF/92c2bb3be4208359a22ec952a7e181e6dcb8487526af5e826e69d69720864f04",
     },
 
+    -- Pemetaan kode order backend -> kategori & nama kanonik
     ITEM_MAP = {
         ["enchant_stone"]         = { category = "Enchant Stones", name = "Enchant Stone" },
         ["super_enchant_stone"]   = { category = "Enchant Stones", name = "Super Enchant Stone" },
@@ -66,71 +69,69 @@ local CONFIG = {
         ["blob"]                  = { category = "Fish",           name = "Blob" },
         ["blob_shark"]            = { category = "Fish",           name = "Blob Shark" },
         ["token_plaza"]           = { category = "Currency",       name = "Token Plaza" },
-    },
-
-    -- Daftar item untuk dropdown Manual Kirim
-    MANUAL_ITEMS = {
-        { code = "evolved_enchant_stone", label = "Evolved Enchant Stone", category = "Enchant Stones", name = "Evolved Enchant Stone" },
-        { code = "super_enchant_stone",   label = "Super Enchant Stone",   category = "Enchant Stones", name = "Super Enchant Stone" },
-        { code = "enchant_stone",         label = "Enchant Stone",         category = "Enchant Stones", name = "Enchant Stone" },
-        { code = "runic_enchant_stone",   label = "Runic Enchant Stone",   category = "Enchant Stones", name = "Runic Enchant Stone" },
-        { code = "candy_enchant_stone",   label = "Candy Enchant Stone",   category = "Enchant Stones", name = "Candy Enchant Stone" },
-        { code = "eggy_enchant_stone",    label = "Eggy Enchant Stone",    category = "Enchant Stones", name = "Eggy Enchant Stone" },
-        { code = "blob_shark",            label = "Blob Shark",            category = "Fish",           name = "Blob Shark" },
-        { code = "blob",                  label = "Blob",                  category = "Fish",           name = "Blob" },
-    },
-
-    ITEM_ALIASES = {
-        ["Enchant Stone"] = {
-            "enchant stone", "enchant_stone", "enchantstone",
-            "batu ajaib", "batu pesona", "batu sihir", "batu enchant"
-        },
-        ["Super Enchant Stone"] = {
-            "super enchant stone", "super_enchant_stone", "superenchantstone",
-            "batu ajaib super", "batu pesona super", "batu super enchant"
-        },
-        ["Evolved Enchant Stone"] = {
-            "evolved enchant stone", "evolved_enchant_stone", "evolvedenchantstone",
-            "evolved stone", "evolvedstone", "evo stone",
-            "batu ajaib yang telah berevolusi", "batu ajaib berevolusi", "batu ajaib evolusi",
-            "batu pesona yang telah berevolusi", "batu pesona berevolusi", "batu pesona evolusi",
-            "batu evolved enchant", "pesona berevolusi"
-        },
-        ["Runic Enchant Stone"] = {
-            "runic enchant stone", "runic_enchant_stone", "runicenchantstone",
-            "batu ajaib runik", "batu ajaib rune", "batu pesona runik", "batu pesona rune"
-        },
-        ["Candy Enchant Stone"] = {
-            "candy enchant stone", "candy_enchant_stone", "candyenchantstone",
-            "batu ajaib permen", "batu pesona permen"
-        },
-        ["Eggy Enchant Stone"] = {
-            "eggy enchant stone", "eggy_enchant_stone", "eggyenchantstone",
-            "batu ajaib telur", "batu pesona telur"
-        },
-        ["Blob"] = {
-            "blob", "ikan blob", "gumpalan"
-        },
-        ["Blob Shark"] = {
-            "blob shark", "blob_shark", "blobshark",
-            "hiu blob", "hiu gumpal", "hiu gumpalan", "ikan hiu blob"
-        },
-    },
-
-    -- Kata kunci nama Enchant Joran Fish It (EN & ID) untuk fitur Cek Enchant
-    KNOWN_ROD_ENCHANTS = {
-        "leprechaun", "mutated", "big", "empowered", "lucky", "glistening",
-        "reeler", "stormhunter", "prismatic", "cursed", "xperienced",
-        "stargazer", "gold digger", "secret hunter", "perfection",
-        "mutation hunter", "fairy hunter", "shiny hunter", "abyssal",
-        "divine", "mythic", "legendary", "pesona", "enchanted"
     }
+}
+
+-- Kamus Normalisasi Nama (Inggris + Translasi Indonesia Roblox + Slug)
+local CANONICAL_ALIASES = {
+    -- Evolved Enchant Stone
+    ["evolved enchant stone"]           = "Evolved Enchant Stone",
+    ["evolved_enchant_stone"]           = "Evolved Enchant Stone",
+    ["evolvedenchantstone"]             = "Evolved Enchant Stone",
+    ["batu ajaib yang telah berevolusi"] = "Evolved Enchant Stone",
+    ["batu ajaib berevolusi"]           = "Evolved Enchant Stone",
+
+    -- Super Enchant Stone
+    ["super enchant stone"]             = "Super Enchant Stone",
+    ["super_enchant_stone"]             = "Super Enchant Stone",
+    ["superenchantstone"]               = "Super Enchant Stone",
+    ["batu ajaib super"]                = "Super Enchant Stone",
+
+    -- Enchant Stone
+    ["enchant stone"]                   = "Enchant Stone",
+    ["enchant_stone"]                   = "Enchant Stone",
+    ["enchantstone"]                    = "Enchant Stone",
+    ["batu ajaib"]                      = "Enchant Stone",
+
+    -- Runic Enchant Stone
+    ["runic enchant stone"]             = "Runic Enchant Stone",
+    ["runic_enchant_stone"]             = "Runic Enchant Stone",
+    ["runicenchantstone"]               = "Runic Enchant Stone",
+    ["batu ajaib runic"]                = "Runic Enchant Stone",
+    ["batu ajaib rune"]                 = "Runic Enchant Stone",
+
+    -- Candy Enchant Stone
+    ["candy enchant stone"]             = "Candy Enchant Stone",
+    ["candy_enchant_stone"]             = "Candy Enchant Stone",
+    ["candyenchantstone"]               = "Candy Enchant Stone",
+    ["batu ajaib permen"]               = "Candy Enchant Stone",
+
+    -- Eggy Enchant Stone
+    ["eggy enchant stone"]              = "Eggy Enchant Stone",
+    ["eggy_enchant_stone"]              = "Eggy Enchant Stone",
+    ["eggyenchantstone"]                = "Eggy Enchant Stone",
+    ["batu ajaib telur"]                = "Eggy Enchant Stone",
+
+    -- Blob & Blob Shark
+    ["blob shark"]                      = "Blob Shark",
+    ["blob_shark"]                      = "Blob Shark",
+    ["blobshark"]                       = "Blob Shark",
+    ["hiu gumpal"]                      = "Blob Shark",
+    ["blob"]                            = "Blob",
+}
+
+local ENCHANT_STONE_ORDER = {
+    "Evolved Enchant Stone",
+    "Super Enchant Stone",
+    "Enchant Stone",
+    "Runic Enchant Stone",
+    "Candy Enchant Stone",
+    "Eggy Enchant Stone",
 }
 
 local function normalizeUrl(rawUrl)
     local cleaned = tostring(rawUrl or ""):gsub("^%s*(.-)%s*$", "%1")
-    cleaned = cleaned:gsub("/+$", "")
-    return cleaned
+    return cleaned:gsub("/+$", "")
 end
 
 local function loadSavedServerConfig()
@@ -141,7 +142,7 @@ local function loadSavedServerConfig()
                 return HttpService:JSONDecode(raw)
             end)
             if decOk and type(data) == "table" then
-                if data.server_url and data.server_url ~= "" and not string.find(data.server_url, "your%-app%-name") then
+                if data.server_url and data.server_url ~= "" then
                     CONFIG.SERVER_URL = normalizeUrl(data.server_url)
                 end
                 if data.api_key and data.api_key ~= "" then
@@ -158,69 +159,81 @@ local function saveServerConfig(newUrl, newKey)
 
     if type(writefile) == "function" then
         pcall(function()
-            local encoded = HttpService:JSONEncode({
+            writefile(CONFIG_FILE, HttpService:JSONEncode({
                 server_url = CONFIG.SERVER_URL,
                 api_key = CONFIG.API_KEY
-            })
-            writefile(CONFIG_FILE, encoded)
+            }))
         end)
     end
 end
 
 loadSavedServerConfig()
 
+-- State Runtime
 local STATE = {
     enabled = true,
-    destroyed = false,
     isProcessing = false,
-    isScanning = false,
-    activePage = "auto", -- "auto" | "manual" | "enchant"
-    selectedPlayerName = nil,
-    selectedItemIndex = 1,
     completedOrders = 0,
     totalItemsSent = 0,
-    totalScannedItems = 0,
+    totalReadableIDs = 0,
     evoStock = 0,
     blobSharkStock = 0,
     lastLowStockAlertTime = 0,
-    inventoryCache = {},
     playerSpawnTimes = {},
     orderRetryTimers = {},
-    connections = {},
+    idToCanonicalCache = {},
+    dbBuilt = false,
+    unmappedSamples = {},
 }
-
-local function addConn(conn)
-    if conn then
-        table.insert(STATE.connections, conn)
-    end
-    return conn
-end
 
 local function trackPlayerSpawn(plr)
     if plr == LocalPlayer then return end
     if plr.Character then
         STATE.playerSpawnTimes[plr.UserId] = os.clock()
     end
-    addConn(plr.CharacterAdded:Connect(function()
+    plr.CharacterAdded:Connect(function()
         STATE.playerSpawnTimes[plr.UserId] = os.clock()
-    end))
+    end)
 end
 
 for _, plr in ipairs(Players:GetPlayers()) do
     trackPlayerSpawn(plr)
 end
-addConn(Players.PlayerAdded:Connect(trackPlayerSpawn))
-addConn(Players.PlayerRemoving:Connect(function(plr)
+Players.PlayerAdded:Connect(trackPlayerSpawn)
+Players.PlayerRemoving:Connect(function(plr)
     STATE.playerSpawnTimes[plr.UserId] = nil
-end))
+end)
 
 -- ==========================================
--- 2. HTTP REQUEST WRAPPER
+-- 2. HTTP REQUEST WRAPPER & LOADER LOGO
 -- ==========================================
 local httpRequest = request or http_request or (syn and syn.request)
 
+local function resolveLogoImage()
+    if CONFIG.LOGO_ASSET_ID and CONFIG.LOGO_ASSET_ID ~= "" then
+        return CONFIG.LOGO_ASSET_ID
+    end
+
+    if CONFIG.LOGO_IMAGE_URL and CONFIG.LOGO_IMAGE_URL ~= ""
+        and httpRequest and type(writefile) == "function" and type(getcustomasset) == "function" then
+        local fileName = "axystore_logo_cache.png"
+        local ok, res = pcall(function()
+            return httpRequest({ Url = CONFIG.LOGO_IMAGE_URL, Method = "GET" })
+        end)
+        if ok and res and res.Body and #res.Body > 100 then
+            writefile(fileName, res.Body)
+            local assetOk, customAsset = pcall(getcustomasset, fileName)
+            if assetOk and customAsset then
+                return customAsset
+            end
+        end
+    end
+
+    return ""
+end
+
 local function apiCall(endpoint, method, bodyTable)
-    if STATE.destroyed or not httpRequest or CONFIG.SERVER_URL == "" then
+    if not httpRequest or CONFIG.SERVER_URL == "" then
         return nil
     end
 
@@ -248,9 +261,276 @@ local function apiCall(endpoint, method, bodyTable)
 end
 
 -- ==========================================
--- 3. PEMBUATAN FLOATING GUI MULTI-HALAMAN (PROTECTED gethui)
+-- 3. RESOLVER DATABASE ITEM & MEMORY SCANNER (TANPA BUKA TAS)
+-- ==========================================
+local function isUUIDFormat(str)
+    return type(str) == "string" and string.match(str, "^%x+%-%x+%-%x+%-%x+%-%x+$") ~= nil
+end
+
+local function resolveCanonicalName(rawVal)
+    if rawVal == nil then return nil end
+
+    -- Cek langsung dari cache Id numerik / string
+    local cached = STATE.idToCanonicalCache[rawVal] or STATE.idToCanonicalCache[tostring(rawVal)]
+    if cached then
+        return cached
+    end
+
+    if type(rawVal) ~= "string" then
+        return nil
+    end
+
+    local lower = string.lower((rawVal:gsub("^%s*(.-)%s*$", "%1")))
+    if CANONICAL_ALIASES[lower] then
+        return CANONICAL_ALIASES[lower]
+    end
+
+    -- Pencocokan parsial aman untuk variasi terjemahan
+    if string.find(lower, "evolved enchant", 1, true) or string.find(lower, "berevolusi", 1, true) then
+        return "Evolved Enchant Stone"
+    elseif string.find(lower, "super enchant", 1, true) or string.find(lower, "batu ajaib super", 1, true) then
+        return "Super Enchant Stone"
+    elseif string.find(lower, "runic enchant", 1, true) or string.find(lower, "batu ajaib run", 1, true) then
+        return "Runic Enchant Stone"
+    elseif string.find(lower, "candy enchant", 1, true) or string.find(lower, "batu ajaib permen", 1, true) then
+        return "Candy Enchant Stone"
+    elseif string.find(lower, "eggy enchant", 1, true) or string.find(lower, "batu ajaib telur", 1, true) then
+        return "Eggy Enchant Stone"
+    elseif lower == "enchant stone" or lower == "batu ajaib" then
+        return "Enchant Stone"
+    elseif string.find(lower, "blob shark", 1, true) or string.find(lower, "hiu gumpal", 1, true) then
+        return "Blob Shark"
+    end
+
+    return nil
+end
+
+local function registerDatabaseEntry(idKey, nameVal)
+    if idKey == nil or type(nameVal) ~= "string" then return end
+    local canonical = resolveCanonicalName(nameVal)
+    if canonical then
+        STATE.idToCanonicalCache[idKey] = canonical
+        STATE.idToCanonicalCache[tostring(idKey)] = canonical
+    end
+end
+
+local function scanTableForItemDefinitions(tbl, depth, visited)
+    if type(tbl) ~= "table" or depth > 3 or visited[tbl] then return end
+    visited[tbl] = true
+
+    local rawId = rawget(tbl, "Id") or rawget(tbl, "ItemId") or rawget(tbl, "TemplateId") or rawget(tbl, "Key")
+    local rawName = rawget(tbl, "Name") or rawget(tbl, "ItemName") or rawget(tbl, "DisplayName") or rawget(tbl, "Title")
+    if rawId ~= nil and type(rawName) == "string" then
+        registerDatabaseEntry(rawId, rawName)
+    end
+
+    for k, v in pairs(tbl) do
+        if type(v) == "table" then
+            local subName = rawget(v, "Name") or rawget(v, "ItemName") or rawget(v, "DisplayName")
+            local subId = rawget(v, "Id") or rawget(v, "ItemId") or k
+            if type(subName) == "string" then
+                registerDatabaseEntry(k, subName)
+                registerDatabaseEntry(subId, subName)
+            end
+            scanTableForItemDefinitions(v, depth + 1, visited)
+        elseif type(v) == "string" and (type(k) == "number" or type(k) == "string") then
+            registerDatabaseEntry(k, v)
+        end
+    end
+end
+
+local function buildItemDatabase(forceRebuild)
+    if STATE.dbBuilt and not forceRebuild then return end
+    local visited = {}
+
+    -- 1. Pindai tabel definisi item yang sudah ada di memori (getgc)
+    if type(getgc) == "function" then
+        for _, obj in ipairs(getgc(true)) do
+            if type(obj) == "table" then
+                local hasEvo = rawget(obj, "Evolved Enchant Stone") or rawget(obj, "evolved_enchant_stone")
+                local hasShark = rawget(obj, "Blob Shark") or rawget(obj, "blob_shark")
+                local rawName = rawget(obj, "Name") or rawget(obj, "ItemName")
+                local rawId = rawget(obj, "Id") or rawget(obj, "ItemId")
+
+                if hasEvo or hasShark then
+                    scanTableForItemDefinitions(obj, 0, visited)
+                elseif rawId ~= nil and type(rawName) == "string" and not isUUIDFormat(tostring(rawId)) then
+                    registerDatabaseEntry(rawId, rawName)
+                end
+            end
+        end
+    end
+
+    -- 2. Pindai ModuleScript data item di ReplicatedStorage
+    for _, desc in ipairs(ReplicatedStorage:GetDescendants()) do
+        if desc:IsA("ModuleScript") then
+            local n = string.lower(desc.Name)
+            if string.find(n, "item") or string.find(n, "enchant") or string.find(n, "fish") or string.find(n, "data") or string.find(n, "catalog") then
+                local ok, mod = pcall(require, desc)
+                if ok and type(mod) == "table" then
+                    scanTableForItemDefinitions(mod, 0, visited)
+                end
+            end
+        end
+    end
+
+    STATE.dbBuilt = true
+end
+
+local function isItemBlocked(itemData)
+    if type(itemData) ~= "table" then return false end
+    return rawget(itemData, "Favorited") == true
+        or rawget(itemData, "Locked") == true
+        or rawget(itemData, "Equipped") == true
+        or rawget(itemData, "IsFavorited") == true
+        or rawget(itemData, "IsLocked") == true
+end
+
+local function extractCanonicalFromEntry(entryTable, fallbackKey)
+    if type(entryTable) ~= "table" then return nil, "not_table" end
+
+    local candidateFields = {
+        rawget(entryTable, "Name"),
+        rawget(entryTable, "ItemName"),
+        rawget(entryTable, "DisplayName"),
+        rawget(entryTable, "Item"),
+        rawget(entryTable, "Key"),
+        rawget(entryTable, "Slug"),
+        rawget(entryTable, "Id"),
+        rawget(entryTable, "ItemId"),
+        rawget(entryTable, "TemplateId"),
+        rawget(entryTable, "FishId"),
+        rawget(entryTable, "StoneId"),
+        fallbackKey
+    }
+
+    for _, val in ipairs(candidateFields) do
+        if val ~= nil and not isUUIDFormat(tostring(val)) then
+            local resolved = resolveCanonicalName(val)
+            if resolved then
+                return resolved, nil
+            end
+        end
+    end
+
+    local sampleId = rawget(entryTable, "Id") or rawget(entryTable, "ItemId") or rawget(entryTable, "Name") or "?"
+    return nil, tostring(sampleId)
+end
+
+-- Pemindai Memori Lengkap (Tanpa Buka/Scroll Tas, Tanpa Scraping UI)
+local function scanInventoryMemory()
+    buildItemDatabase(false)
+
+    local byCanonical = {
+        ["Evolved Enchant Stone"] = {},
+        ["Super Enchant Stone"]   = {},
+        ["Enchant Stone"]         = {},
+        ["Runic Enchant Stone"]   = {},
+        ["Candy Enchant Stone"]   = {},
+        ["Eggy Enchant Stone"]    = {},
+        ["Blob Shark"]            = {},
+        ["Blob"]                  = {},
+    }
+
+    local allSeenUUIDs = {}
+    local unmapped = {}
+    local totalIDs = 0
+
+    local function registerUUID(uuid, entryTable, fallbackKey)
+        if not isUUIDFormat(uuid) or allSeenUUIDs[uuid] then return end
+        allSeenUUIDs[uuid] = true
+        totalIDs = totalIDs + 1
+
+        if isItemBlocked(entryTable) then
+            return
+        end
+
+        local canonical, debugTag = extractCanonicalFromEntry(entryTable, fallbackKey)
+        if canonical and byCanonical[canonical] then
+            table.insert(byCanonical[canonical], uuid)
+        elseif debugTag and #unmapped < 8 then
+            table.insert(unmapped, debugTag)
+        end
+    end
+
+    if type(getgc) == "function" then
+        for _, obj in ipairs(getgc(true)) do
+            if type(obj) == "table" then
+                -- Pola 1: Dictionary [UUID] = { Id = ..., Name = ... }
+                for k, v in pairs(obj) do
+                    if isUUIDFormat(k) and type(v) == "table" then
+                        registerUUID(k, v, nil)
+                    end
+                end
+
+                -- Pola 2: Array / Object { UUID = "...", Id = ..., Name = ... }
+                local uid = rawget(obj, "UUID") or rawget(obj, "Uuid") or rawget(obj, "Guid") or rawget(obj, "Id")
+                if isUUIDFormat(uid) then
+                    registerUUID(uid, obj, nil)
+                end
+            end
+        end
+    end
+
+    STATE.totalReadableIDs = totalIDs
+    STATE.unmappedSamples = unmapped
+    return byCanonical, totalIDs
+end
+
+local function collectAvailableUUIDs(targetItemName, quantityNeeded)
+    local canonical = resolveCanonicalName(targetItemName) or targetItemName
+    local inventory = scanInventoryMemory()
+    local list = inventory[canonical] or {}
+
+    if not quantityNeeded then
+        return list
+    end
+
+    local sliced = {}
+    for i = 1, math.min(quantityNeeded, #list) do
+        sliced[i] = list[i]
+    end
+    return sliced
+end
+
+-- Baca Status Enchant Joran dari Memori (Tanpa UI Scraping)
+local function scanEquippedRodEnchants()
+    local foundEnchants = {}
+    local seen = {}
+
+    if type(getgc) == "function" then
+        for _, obj in ipairs(getgc(true)) do
+            if type(obj) == "table" then
+                local isEquipped = rawget(obj, "Equipped") == true
+                local rodName = rawget(obj, "RodName") or rawget(obj, "Name")
+                local ench = rawget(obj, "Enchant") or rawget(obj, "Enchantment") or rawget(obj, "Enchants")
+
+                if isEquipped and type(rodName) == "string" and ench ~= nil then
+                    if type(ench) == "string" and ench ~= "" and not seen[ench] then
+                        seen[ench] = true
+                        table.insert(foundEnchants, rodName .. " -> " .. ench)
+                    elseif type(ench) == "table" then
+                        for k, v in pairs(ench) do
+                            local label = type(v) == "string" and v or tostring(k)
+                            if label ~= "" and not seen[label] then
+                                seen[label] = true
+                                table.insert(foundEnchants, rodName .. " -> " .. label)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    return foundEnchants
+end
+
+-- ==========================================
+-- 4. PEMBUATAN FLOATING GUI 3-TAB + LOGO MINIMIZE
 -- ==========================================
 local guiParent = (type(gethui) == "function" and gethui())
+    or CoreGui
     or LocalPlayer:WaitForChild("PlayerGui")
 
 local oldGui = guiParent:FindFirstChild("AxystoreControlPanel")
@@ -280,7 +560,7 @@ local function makeDraggable(dragHandle, targetFrame)
         end
     end)
 
-    addConn(UserInputService.InputChanged:Connect(function(input)
+    UserInputService.InputChanged:Connect(function(input)
         if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
             local delta = input.Position - dragStart
             targetFrame.Position = UDim2.new(
@@ -290,12 +570,13 @@ local function makeDraggable(dragHandle, targetFrame)
                 startPos.Y.Offset + delta.Y
             )
         end
-    end))
+    end)
 end
 
+-- Panel Utama
 local mainFrame = Instance.new("Frame")
 mainFrame.Name = "MainFrame"
-mainFrame.Size = UDim2.new(0, 276, 0, 344)
+mainFrame.Size = UDim2.new(0, 290, 0, 345)
 mainFrame.Position = UDim2.new(0.03, 0, 0.12, 0)
 mainFrame.BackgroundColor3 = Color3.fromRGB(16, 18, 27)
 mainFrame.BorderSizePixel = 0
@@ -307,10 +588,10 @@ mainCorner.Parent = mainFrame
 
 local mainStroke = Instance.new("UIStroke")
 mainStroke.Color = Color3.fromRGB(56, 189, 248)
-mainStroke.Thickness = 1.2
+mainStroke.Thickness = 1.3
 mainStroke.Parent = mainFrame
 
--- Header
+-- Header Bar
 local header = Instance.new("Frame")
 header.Size = UDim2.new(1, 0, 0, 34)
 header.BackgroundColor3 = Color3.fromRGB(24, 28, 42)
@@ -327,7 +608,6 @@ headerLogo.Position = UDim2.new(0, 8, 0.5, -11)
 headerLogo.BackgroundColor3 = Color3.fromRGB(30, 36, 54)
 headerLogo.BorderSizePixel = 0
 headerLogo.ScaleType = Enum.ScaleType.Crop
-headerLogo.Image = CONFIG.LOGO_ASSET_ID
 headerLogo.Parent = header
 
 local headerLogoCorner = Instance.new("UICorner")
@@ -338,7 +618,7 @@ local titleLabel = Instance.new("TextLabel")
 titleLabel.Size = UDim2.new(1, -100, 1, 0)
 titleLabel.Position = UDim2.new(0, 36, 0, 0)
 titleLabel.BackgroundTransparency = 1
-titleLabel.Text = "AXYSTORE SAFE v2.8"
+titleLabel.Text = "AXYSTORE SAFE v2.9"
 titleLabel.TextColor3 = Color3.fromRGB(240, 244, 255)
 titleLabel.Font = Enum.Font.GothamBold
 titleLabel.TextSize = 12
@@ -346,34 +626,28 @@ titleLabel.TextXAlignment = Enum.TextXAlignment.Left
 titleLabel.Parent = header
 
 local minBtn = Instance.new("TextButton")
-minBtn.Size = UDim2.new(0, 24, 0, 22)
-minBtn.Position = UDim2.new(1, -58, 0.5, -11)
+minBtn.Size = UDim2.new(0, 26, 0, 22)
+minBtn.Position = UDim2.new(1, -62, 0.5, -11)
 minBtn.BackgroundColor3 = Color3.fromRGB(45, 52, 72)
 minBtn.Text = "-"
 minBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 minBtn.Font = Enum.Font.GothamBold
 minBtn.TextSize = 15
 minBtn.Parent = header
+Instance.new("UICorner", minBtn).CornerRadius = UDim.new(0, 6)
 
-local minCorner = Instance.new("UICorner")
-minCorner.CornerRadius = UDim.new(0, 6)
-minCorner.Parent = minBtn
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.new(0, 26, 0, 22)
+closeBtn.Position = UDim2.new(1, -32, 0.5, -11)
+closeBtn.BackgroundColor3 = Color3.fromRGB(210, 55, 65)
+closeBtn.Text = "X"
+closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.TextSize = 12
+closeBtn.Parent = header
+Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
 
-local exitBtn = Instance.new("TextButton")
-exitBtn.Size = UDim2.new(0, 24, 0, 22)
-exitBtn.Position = UDim2.new(1, -30, 0.5, -11)
-exitBtn.BackgroundColor3 = Color3.fromRGB(185, 45, 55)
-exitBtn.Text = "X"
-exitBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-exitBtn.Font = Enum.Font.GothamBold
-exitBtn.TextSize = 12
-exitBtn.Parent = header
-
-local exitCorner = Instance.new("UICorner")
-exitCorner.CornerRadius = UDim.new(0, 6)
-exitCorner.Parent = exitBtn
-
--- Mini Logo Button saat di-minimize
+-- Tombol Floating Minimized: Logo Axystore (54x54)
 local miniLogoBtn = Instance.new("ImageButton")
 miniLogoBtn.Name = "MiniLogoButton"
 miniLogoBtn.Size = UDim2.new(0, 54, 0, 54)
@@ -381,18 +655,32 @@ miniLogoBtn.Position = UDim2.new(0.03, 0, 0.12, 0)
 miniLogoBtn.BackgroundColor3 = Color3.fromRGB(16, 20, 32)
 miniLogoBtn.BorderSizePixel = 0
 miniLogoBtn.ScaleType = Enum.ScaleType.Crop
-miniLogoBtn.Image = CONFIG.LOGO_ASSET_ID
 miniLogoBtn.Visible = false
 miniLogoBtn.Parent = screenGui
-
-local miniLogoCorner = Instance.new("UICorner")
-miniLogoCorner.CornerRadius = UDim.new(0, 14)
-miniLogoCorner.Parent = miniLogoBtn
+Instance.new("UICorner", miniLogoBtn).CornerRadius = UDim.new(0, 14)
 
 local miniLogoStroke = Instance.new("UIStroke")
 miniLogoStroke.Color = Color3.fromRGB(56, 189, 248)
 miniLogoStroke.Thickness = 2.2
 miniLogoStroke.Parent = miniLogoBtn
+
+local miniFallbackText = Instance.new("TextLabel")
+miniFallbackText.Size = UDim2.new(1, 0, 1, 0)
+miniFallbackText.BackgroundTransparency = 1
+miniFallbackText.Text = "AXY"
+miniFallbackText.TextColor3 = Color3.fromRGB(125, 211, 252)
+miniFallbackText.Font = Enum.Font.GothamBlack
+miniFallbackText.TextSize = 15
+miniFallbackText.Parent = miniLogoBtn
+
+task.spawn(function()
+    local resolved = resolveLogoImage()
+    if resolved ~= "" then
+        miniLogoBtn.Image = resolved
+        headerLogo.Image = resolved
+        miniFallbackText.Visible = false
+    end
+end)
 
 makeDraggable(header, mainFrame)
 
@@ -421,7 +709,7 @@ do
         end
     end)
 
-    addConn(UserInputService.InputChanged:Connect(function(input)
+    UserInputService.InputChanged:Connect(function(input)
         if draggingLogo and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
             local delta = input.Position - dragStart
             movedDistance = delta.Magnitude
@@ -432,7 +720,7 @@ do
                 startPos.Y.Offset + delta.Y
             )
         end
-    end))
+    end)
 end
 
 minBtn.MouseButton1Click:Connect(function()
@@ -441,82 +729,101 @@ minBtn.MouseButton1Click:Connect(function()
     miniLogoBtn.Visible = true
 end)
 
+closeBtn.MouseButton1Click:Connect(function()
+    STATE.enabled = false
+    screenGui:Destroy()
+end)
+
 -- ==========================================
--- NAVIGASI TAB HALAMAN (AUTO | KIRIM | CEK ENCHANT)
+-- TAB BAR (Auto & Server | Kirim Manual | Cek Enchant)
 -- ==========================================
 local tabBar = Instance.new("Frame")
 tabBar.Size = UDim2.new(1, -20, 0, 26)
-tabBar.Position = UDim2.new(0, 10, 0, 39)
-tabBar.BackgroundColor3 = Color3.fromRGB(22, 26, 39)
+tabBar.Position = UDim2.new(0, 10, 0, 40)
+tabBar.BackgroundColor3 = Color3.fromRGB(22, 26, 38)
 tabBar.BorderSizePixel = 0
 tabBar.Parent = mainFrame
+Instance.new("UICorner", tabBar).CornerRadius = UDim.new(0, 7)
 
-local tabBarCorner = Instance.new("UICorner")
-tabBarCorner.CornerRadius = UDim.new(0, 7)
-tabBarCorner.Parent = tabBar
-
-local function createTabButton(text, posScale, widthScale)
+local function createTabButton(text, xScale, widthScale)
     local btn = Instance.new("TextButton")
     btn.Size = UDim2.new(widthScale, -4, 1, -4)
-    btn.Position = UDim2.new(posScale, 2, 0, 2)
-    btn.BackgroundColor3 = Color3.fromRGB(22, 26, 39)
+    btn.Position = UDim2.new(xScale, 2, 0, 2)
+    btn.BackgroundColor3 = Color3.fromRGB(22, 26, 38)
     btn.Text = text
-    btn.TextColor3 = Color3.fromRGB(160, 175, 205)
+    btn.TextColor3 = Color3.fromRGB(175, 185, 210)
     btn.Font = Enum.Font.GothamBold
     btn.TextSize = 10
     btn.Parent = tabBar
-
-    local c = Instance.new("UICorner")
-    c.CornerRadius = UDim.new(0, 5)
-    c.Parent = btn
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5)
     return btn
 end
 
-local tabAutoBtn    = createTabButton("Auto & Server", 0,     0.34)
-local tabManualBtn  = createTabButton("Kirim Manual",  0.34,  0.33)
-local tabEnchantBtn = createTabButton("Cek Enchant",   0.67,  0.33)
+local tabAutoBtn = createTabButton("Auto & Server", 0, 0.34)
+local tabManualBtn = createTabButton("Kirim Manual", 0.34, 0.33)
+local tabEnchantBtn = createTabButton("Cek Enchant", 0.67, 0.33)
 
-local function createPageFrame()
-    local f = Instance.new("Frame")
-    f.Size = UDim2.new(1, 0, 0, 250)
-    f.Position = UDim2.new(0, 0, 0, 68)
-    f.BackgroundTransparency = 1
-    f.Visible = false
-    f.Parent = mainFrame
-    return f
+local function createTabPage()
+    local page = Instance.new("Frame")
+    page.Size = UDim2.new(1, -20, 1, -92)
+    page.Position = UDim2.new(0, 10, 0, 72)
+    page.BackgroundTransparency = 1
+    page.Visible = false
+    page.Parent = mainFrame
+    return page
 end
 
-local pageAuto    = createPageFrame()
-local pageManual  = createPageFrame()
-local pageEnchant = createPageFrame()
+local pageAuto = createTabPage()
+local pageManual = createTabPage()
+local pageEnchant = createTabPage()
+
+local function switchTab(activeName)
+    pageAuto.Visible = (activeName == "auto")
+    pageManual.Visible = (activeName == "manual")
+    pageEnchant.Visible = (activeName == "enchant")
+
+    local tabs = {
+        { btn = tabAutoBtn, key = "auto" },
+        { btn = tabManualBtn, key = "manual" },
+        { btn = tabEnchantBtn, key = "enchant" },
+    }
+    for _, t in ipairs(tabs) do
+        if t.key == activeName then
+            t.btn.BackgroundColor3 = Color3.fromRGB(37, 99, 235)
+            t.btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        else
+            t.btn.BackgroundColor3 = Color3.fromRGB(22, 26, 38)
+            t.btn.TextColor3 = Color3.fromRGB(175, 185, 210)
+        end
+    end
+end
+
+tabAutoBtn.MouseButton1Click:Connect(function() switchTab("auto") end)
+tabManualBtn.MouseButton1Click:Connect(function() switchTab("manual") end)
+tabEnchantBtn.MouseButton1Click:Connect(function() switchTab("enchant") end)
+switchTab("auto")
 
 -- ==========================================
--- HALAMAN 1: AUTO & SERVER
+-- PAGE 1: AUTO & SERVER
 -- ==========================================
 local toggleBtn = Instance.new("TextButton")
-toggleBtn.Size = UDim2.new(1, -20, 0, 28)
-toggleBtn.Position = UDim2.new(0, 10, 0, 2)
+toggleBtn.Size = UDim2.new(1, 0, 0, 28)
+toggleBtn.Position = UDim2.new(0, 0, 0, 0)
 toggleBtn.BackgroundColor3 = Color3.fromRGB(16, 185, 129)
 toggleBtn.Text = "AUTO-TRADE: AKTIF (AMAN)"
 toggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 toggleBtn.Font = Enum.Font.GothamBold
 toggleBtn.TextSize = 11
 toggleBtn.Parent = pageAuto
-
-local toggleCorner = Instance.new("UICorner")
-toggleCorner.CornerRadius = UDim.new(0, 7)
-toggleCorner.Parent = toggleBtn
+Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(0, 7)
 
 local stockBox = Instance.new("Frame")
-stockBox.Size = UDim2.new(1, -20, 0, 24)
-stockBox.Position = UDim2.new(0, 10, 0, 35)
+stockBox.Size = UDim2.new(1, 0, 0, 24)
+stockBox.Position = UDim2.new(0, 0, 0, 33)
 stockBox.BackgroundColor3 = Color3.fromRGB(24, 28, 42)
 stockBox.BorderSizePixel = 0
 stockBox.Parent = pageAuto
-
-local stockCorner = Instance.new("UICorner")
-stockCorner.CornerRadius = UDim.new(0, 6)
-stockCorner.Parent = stockBox
+Instance.new("UICorner", stockBox).CornerRadius = UDim.new(0, 6)
 
 local stockStroke = Instance.new("UIStroke")
 stockStroke.Color = Color3.fromRGB(45, 55, 78)
@@ -527,7 +834,7 @@ local stockLabel = Instance.new("TextLabel")
 stockLabel.Size = UDim2.new(1, -12, 1, 0)
 stockLabel.Position = UDim2.new(0, 6, 0, 0)
 stockLabel.BackgroundTransparency = 1
-stockLabel.Text = "Stok: Buka Tas 1x lalu klik [Hitung Stok]"
+stockLabel.Text = "Menghitung stok memori..."
 stockLabel.TextColor3 = Color3.fromRGB(125, 211, 252)
 stockLabel.Font = Enum.Font.GothamBold
 stockLabel.TextSize = 10
@@ -535,19 +842,16 @@ stockLabel.TextXAlignment = Enum.TextXAlignment.Left
 stockLabel.Parent = stockBox
 
 local statusBox = Instance.new("Frame")
-statusBox.Size = UDim2.new(1, -20, 0, 38)
-statusBox.Position = UDim2.new(0, 10, 0, 64)
+statusBox.Size = UDim2.new(1, 0, 0, 34)
+statusBox.Position = UDim2.new(0, 0, 0, 62)
 statusBox.BackgroundColor3 = Color3.fromRGB(24, 28, 42)
 statusBox.BorderSizePixel = 0
 statusBox.Parent = pageAuto
-
-local statusCorner = Instance.new("UICorner")
-statusCorner.CornerRadius = UDim.new(0, 7)
-statusCorner.Parent = statusBox
+Instance.new("UICorner", statusBox).CornerRadius = UDim.new(0, 7)
 
 local statusLabel = Instance.new("TextLabel")
-statusLabel.Size = UDim2.new(1, -12, 1, -6)
-statusLabel.Position = UDim2.new(0, 6, 0, 3)
+statusLabel.Size = UDim2.new(1, -12, 1, -4)
+statusLabel.Position = UDim2.new(0, 6, 0, 2)
 statusLabel.BackgroundTransparency = 1
 statusLabel.Text = "Status: Standby menunggu order..."
 statusLabel.TextColor3 = Color3.fromRGB(148, 226, 213)
@@ -559,8 +863,8 @@ statusLabel.TextYAlignment = Enum.TextYAlignment.Top
 statusLabel.Parent = statusBox
 
 local statsLabel = Instance.new("TextLabel")
-statsLabel.Size = UDim2.new(1, -20, 0, 16)
-statsLabel.Position = UDim2.new(0, 10, 0, 105)
+statsLabel.Size = UDim2.new(1, 0, 0, 16)
+statsLabel.Position = UDim2.new(0, 0, 0, 100)
 statsLabel.BackgroundTransparency = 1
 statsLabel.Text = string.format("Akun: %s | Terbaca: 0 ID | Terkirim: 0", LocalPlayer.Name)
 statsLabel.TextColor3 = Color3.fromRGB(180, 190, 215)
@@ -570,15 +874,12 @@ statsLabel.TextXAlignment = Enum.TextXAlignment.Left
 statsLabel.Parent = pageAuto
 
 local serverBox = Instance.new("Frame")
-serverBox.Size = UDim2.new(1, -20, 0, 74)
-serverBox.Position = UDim2.new(0, 10, 0, 124)
+serverBox.Size = UDim2.new(1, 0, 0, 74)
+serverBox.Position = UDim2.new(0, 0, 0, 120)
 serverBox.BackgroundColor3 = Color3.fromRGB(24, 28, 42)
 serverBox.BorderSizePixel = 0
 serverBox.Parent = pageAuto
-
-local serverCorner = Instance.new("UICorner")
-serverCorner.CornerRadius = UDim.new(0, 7)
-serverCorner.Parent = serverBox
+Instance.new("UICorner", serverBox).CornerRadius = UDim.new(0, 7)
 
 local serverTitle = Instance.new("TextLabel")
 serverTitle.Size = UDim2.new(1, -12, 0, 14)
@@ -596,19 +897,15 @@ urlInput.Size = UDim2.new(1, -68, 0, 23)
 urlInput.Position = UDim2.new(0, 6, 0, 19)
 urlInput.BackgroundColor3 = Color3.fromRGB(14, 17, 26)
 urlInput.Text = CONFIG.SERVER_URL
-urlInput.PlaceholderText = "http://159.65.89.72:2002"
+urlInput.PlaceholderText = "http://ip-atau-domain:port"
 urlInput.TextColor3 = Color3.fromRGB(235, 240, 255)
-urlInput.PlaceholderColor3 = Color3.fromRGB(110, 120, 145)
 urlInput.Font = Enum.Font.Gotham
 urlInput.TextSize = 10
 urlInput.ClearTextOnFocus = false
 urlInput.TextXAlignment = Enum.TextXAlignment.Left
 urlInput.ClipsDescendants = true
 urlInput.Parent = serverBox
-
-local urlCorner = Instance.new("UICorner")
-urlCorner.CornerRadius = UDim.new(0, 5)
-urlCorner.Parent = urlInput
+Instance.new("UICorner", urlInput).CornerRadius = UDim.new(0, 5)
 
 local saveUrlBtn = Instance.new("TextButton")
 saveUrlBtn.Size = UDim2.new(0, 54, 0, 23)
@@ -619,10 +916,7 @@ saveUrlBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 saveUrlBtn.Font = Enum.Font.GothamBold
 saveUrlBtn.TextSize = 10
 saveUrlBtn.Parent = serverBox
-
-local saveUrlCorner = Instance.new("UICorner")
-saveUrlCorner.CornerRadius = UDim.new(0, 5)
-saveUrlCorner.Parent = saveUrlBtn
+Instance.new("UICorner", saveUrlBtn).CornerRadius = UDim.new(0, 5)
 
 local keyInput = Instance.new("TextBox")
 keyInput.Size = UDim2.new(1, -68, 0, 23)
@@ -631,17 +925,13 @@ keyInput.BackgroundColor3 = Color3.fromRGB(14, 17, 26)
 keyInput.Text = CONFIG.API_KEY
 keyInput.PlaceholderText = "API Key Server"
 keyInput.TextColor3 = Color3.fromRGB(200, 210, 235)
-keyInput.PlaceholderColor3 = Color3.fromRGB(110, 120, 145)
 keyInput.Font = Enum.Font.Gotham
 keyInput.TextSize = 10
 keyInput.ClearTextOnFocus = false
 keyInput.TextXAlignment = Enum.TextXAlignment.Left
 keyInput.ClipsDescendants = true
 keyInput.Parent = serverBox
-
-local keyCorner = Instance.new("UICorner")
-keyCorner.CornerRadius = UDim.new(0, 5)
-keyCorner.Parent = keyInput
+Instance.new("UICorner", keyInput).CornerRadius = UDim.new(0, 5)
 
 local pingBtn = Instance.new("TextButton")
 pingBtn.Size = UDim2.new(0, 54, 0, 23)
@@ -652,945 +942,234 @@ pingBtn.TextColor3 = Color3.fromRGB(230, 235, 250)
 pingBtn.Font = Enum.Font.GothamBold
 pingBtn.TextSize = 10
 pingBtn.Parent = serverBox
-
-local pingCorner = Instance.new("UICorner")
-pingCorner.CornerRadius = UDim.new(0, 5)
-pingCorner.Parent = pingBtn
+Instance.new("UICorner", pingBtn).CornerRadius = UDim.new(0, 5)
 
 local scanStockBtn = Instance.new("TextButton")
-scanStockBtn.Size = UDim2.new(1, -86, 0, 26)
-scanStockBtn.Position = UDim2.new(0, 10, 0, 204)
+scanStockBtn.Size = UDim2.new(0.63, -3, 0, 26)
+scanStockBtn.Position = UDim2.new(0, 0, 0, 200)
 scanStockBtn.BackgroundColor3 = Color3.fromRGB(45, 55, 80)
 scanStockBtn.Text = "Hitung Stok"
 scanStockBtn.TextColor3 = Color3.fromRGB(230, 235, 250)
 scanStockBtn.Font = Enum.Font.GothamBold
 scanStockBtn.TextSize = 11
 scanStockBtn.Parent = pageAuto
+Instance.new("UICorner", scanStockBtn).CornerRadius = UDim.new(0, 6)
 
-local scanStockCorner = Instance.new("UICorner")
-scanStockCorner.CornerRadius = UDim.new(0, 6)
-scanStockCorner.Parent = scanStockBtn
-
-local dumpIdBtn = Instance.new("TextButton")
-dumpIdBtn.Size = UDim2.new(0, 62, 0, 26)
-dumpIdBtn.Position = UDim2.new(1, -72, 0, 204)
-dumpIdBtn.BackgroundColor3 = Color3.fromRGB(55, 65, 95)
-dumpIdBtn.Text = "Cek UI"
-dumpIdBtn.TextColor3 = Color3.fromRGB(186, 230, 253)
-dumpIdBtn.Font = Enum.Font.GothamBold
-dumpIdBtn.TextSize = 10
-dumpIdBtn.Parent = pageAuto
-
-local dumpIdCorner = Instance.new("UICorner")
-dumpIdCorner.CornerRadius = UDim.new(0, 6)
-dumpIdCorner.Parent = dumpIdBtn
+local debugBtn = Instance.new("TextButton")
+debugBtn.Size = UDim2.new(0.37, -3, 0, 26)
+debugBtn.Position = UDim2.new(0.63, 3, 0, 200)
+debugBtn.BackgroundColor3 = Color3.fromRGB(45, 55, 80)
+debugBtn.Text = "Cek Memori"
+debugBtn.TextColor3 = Color3.fromRGB(230, 235, 250)
+debugBtn.Font = Enum.Font.GothamBold
+debugBtn.TextSize = 10
+debugBtn.Parent = pageAuto
+Instance.new("UICorner", debugBtn).CornerRadius = UDim.new(0, 6)
 
 -- ==========================================
--- HALAMAN 2: KIRIM MANUAL (DROPDOWN PLAYER & ITEM + NOMINAL CUSTOM)
+-- PAGE 2: KIRIM MANUAL
 -- ==========================================
-local manualPlayerLbl = Instance.new("TextLabel")
-manualPlayerLbl.Size = UDim2.new(1, -20, 0, 14)
-manualPlayerLbl.Position = UDim2.new(0, 10, 0, 2)
-manualPlayerLbl.BackgroundTransparency = 1
-manualPlayerLbl.Text = "1. Pilih Player Tujuan:"
-manualPlayerLbl.TextColor3 = Color3.fromRGB(165, 185, 220)
-manualPlayerLbl.Font = Enum.Font.GothamBold
-manualPlayerLbl.TextSize = 10
-manualPlayerLbl.TextXAlignment = Enum.TextXAlignment.Left
-manualPlayerLbl.Parent = pageManual
+local manualTargetInput = Instance.new("TextBox")
+manualTargetInput.Size = UDim2.new(1, 0, 0, 26)
+manualTargetInput.Position = UDim2.new(0, 0, 0, 2)
+manualTargetInput.BackgroundColor3 = Color3.fromRGB(24, 28, 42)
+manualTargetInput.Text = ""
+manualTargetInput.PlaceholderText = "Username Roblox Pembeli..."
+manualTargetInput.TextColor3 = Color3.fromRGB(240, 245, 255)
+manualTargetInput.PlaceholderColor3 = Color3.fromRGB(120, 130, 155)
+manualTargetInput.Font = Enum.Font.Gotham
+manualTargetInput.TextSize = 11
+manualTargetInput.ClearTextOnFocus = false
+manualTargetInput.Parent = pageManual
+Instance.new("UICorner", manualTargetInput).CornerRadius = UDim.new(0, 6)
 
-local playerDropBtn = Instance.new("TextButton")
-playerDropBtn.Size = UDim2.new(1, -84, 0, 28)
-playerDropBtn.Position = UDim2.new(0, 10, 0, 18)
-playerDropBtn.BackgroundColor3 = Color3.fromRGB(24, 28, 42)
-playerDropBtn.Text = "  -- Pilih Player --  ▼"
-playerDropBtn.TextColor3 = Color3.fromRGB(235, 240, 255)
-playerDropBtn.Font = Enum.Font.GothamSemibold
-playerDropBtn.TextSize = 10
-playerDropBtn.TextXAlignment = Enum.TextXAlignment.Left
-playerDropBtn.ClipsDescendants = true
-playerDropBtn.Parent = pageManual
+local manualItemList = {
+    { label = "Evolved Enchant Stone", code = "evolved_enchant_stone" },
+    { label = "Super Enchant Stone",   code = "super_enchant_stone" },
+    { label = "Enchant Stone",         code = "enchant_stone" },
+    { label = "Runic Enchant Stone",   code = "runic_enchant_stone" },
+    { label = "Candy Enchant Stone",   code = "candy_enchant_stone" },
+    { label = "Eggy Enchant Stone",    code = "eggy_enchant_stone" },
+    { label = "Blob Shark",            code = "blob_shark" },
+    { label = "Blob",                  code = "blob" },
+}
+local selectedManualIdx = 1
 
-local playerDropCorner = Instance.new("UICorner")
-playerDropCorner.CornerRadius = UDim.new(0, 6)
-playerDropCorner.Parent = playerDropBtn
+local manualItemBtn = Instance.new("TextButton")
+manualItemBtn.Size = UDim2.new(1, 0, 0, 28)
+manualItemBtn.Position = UDim2.new(0, 0, 0, 34)
+manualItemBtn.BackgroundColor3 = Color3.fromRGB(30, 36, 54)
+manualItemBtn.Text = "Item: " .. manualItemList[selectedManualIdx].label .. " (Klik Ganti)"
+manualItemBtn.TextColor3 = Color3.fromRGB(125, 211, 252)
+manualItemBtn.Font = Enum.Font.GothamBold
+manualItemBtn.TextSize = 10
+manualItemBtn.Parent = pageManual
+Instance.new("UICorner", manualItemBtn).CornerRadius = UDim.new(0, 6)
 
-local playerDropStroke = Instance.new("UIStroke")
-playerDropStroke.Color = Color3.fromRGB(56, 189, 248)
-playerDropStroke.Thickness = 1
-playerDropStroke.Parent = playerDropBtn
+manualItemBtn.MouseButton1Click:Connect(function()
+    selectedManualIdx = (selectedManualIdx % #manualItemList) + 1
+    manualItemBtn.Text = "Item: " .. manualItemList[selectedManualIdx].label .. " (Klik Ganti)"
+end)
 
-local refreshPlayerBtn = Instance.new("TextButton")
-refreshPlayerBtn.Size = UDim2.new(0, 60, 0, 28)
-refreshPlayerBtn.Position = UDim2.new(1, -70, 0, 18)
-refreshPlayerBtn.BackgroundColor3 = Color3.fromRGB(37, 99, 235)
-refreshPlayerBtn.Text = "Refresh"
-refreshPlayerBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-refreshPlayerBtn.Font = Enum.Font.GothamBold
-refreshPlayerBtn.TextSize = 10
-refreshPlayerBtn.Parent = pageManual
-
-local refreshPlayerCorner = Instance.new("UICorner")
-refreshPlayerCorner.CornerRadius = UDim.new(0, 6)
-refreshPlayerCorner.Parent = refreshPlayerBtn
-
-local manualItemLbl = Instance.new("TextLabel")
-manualItemLbl.Size = UDim2.new(1, -20, 0, 14)
-manualItemLbl.Position = UDim2.new(0, 10, 0, 52)
-manualItemLbl.BackgroundTransparency = 1
-manualItemLbl.Text = "2. Pilih Item yang Dikirim:"
-manualItemLbl.TextColor3 = Color3.fromRGB(165, 185, 220)
-manualItemLbl.Font = Enum.Font.GothamBold
-manualItemLbl.TextSize = 10
-manualItemLbl.TextXAlignment = Enum.TextXAlignment.Left
-manualItemLbl.Parent = pageManual
-
-local itemDropBtn = Instance.new("TextButton")
-itemDropBtn.Size = UDim2.new(1, -20, 0, 28)
-itemDropBtn.Position = UDim2.new(0, 10, 0, 68)
-itemDropBtn.BackgroundColor3 = Color3.fromRGB(24, 28, 42)
-itemDropBtn.Text = "  Evolved Enchant Stone  ▼"
-itemDropBtn.TextColor3 = Color3.fromRGB(235, 240, 255)
-itemDropBtn.Font = Enum.Font.GothamSemibold
-itemDropBtn.TextSize = 10
-itemDropBtn.TextXAlignment = Enum.TextXAlignment.Left
-itemDropBtn.ClipsDescendants = true
-itemDropBtn.Parent = pageManual
-
-local itemDropCorner = Instance.new("UICorner")
-itemDropCorner.CornerRadius = UDim.new(0, 6)
-itemDropCorner.Parent = itemDropBtn
-
-local itemDropStroke = Instance.new("UIStroke")
-itemDropStroke.Color = Color3.fromRGB(56, 189, 248)
-itemDropStroke.Thickness = 1
-itemDropStroke.Parent = itemDropBtn
-
-local manualQtyLbl = Instance.new("TextLabel")
-manualQtyLbl.Size = UDim2.new(1, -20, 0, 14)
-manualQtyLbl.Position = UDim2.new(0, 10, 0, 102)
-manualQtyLbl.BackgroundTransparency = 1
-manualQtyLbl.Text = "3. Nominal Custom (Otomatis kloter 20 slot):"
-manualQtyLbl.TextColor3 = Color3.fromRGB(165, 185, 220)
-manualQtyLbl.Font = Enum.Font.GothamBold
-manualQtyLbl.TextSize = 10
-manualQtyLbl.TextXAlignment = Enum.TextXAlignment.Left
-manualQtyLbl.Parent = pageManual
-
-local customQtyInput = Instance.new("TextBox")
-customQtyInput.Size = UDim2.new(0, 110, 0, 30)
-customQtyInput.Position = UDim2.new(0, 10, 0, 118)
-customQtyInput.BackgroundColor3 = Color3.fromRGB(14, 17, 26)
-customQtyInput.Text = "1"
-customQtyInput.PlaceholderText = "Jumlah..."
-customQtyInput.TextColor3 = Color3.fromRGB(245, 250, 255)
-customQtyInput.PlaceholderColor3 = Color3.fromRGB(110, 120, 145)
-customQtyInput.Font = Enum.Font.GothamBold
-customQtyInput.TextSize = 12
-customQtyInput.ClearTextOnFocus = false
-customQtyInput.Parent = pageManual
-
-local customQtyCorner = Instance.new("UICorner")
-customQtyCorner.CornerRadius = UDim.new(0, 6)
-customQtyCorner.Parent = customQtyInput
-
-local customQtyStroke = Instance.new("UIStroke")
-customQtyStroke.Color = Color3.fromRGB(65, 80, 115)
-customQtyStroke.Thickness = 1
-customQtyStroke.Parent = customQtyInput
-
-local manualSendBtn = Instance.new("TextButton")
-manualSendBtn.Size = UDim2.new(1, -136, 0, 30)
-manualSendBtn.Position = UDim2.new(0, 126, 0, 118)
-manualSendBtn.BackgroundColor3 = Color3.fromRGB(16, 185, 129)
-manualSendBtn.Text = "KIRIM SEKARANG"
-manualSendBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-manualSendBtn.Font = Enum.Font.GothamBold
-manualSendBtn.TextSize = 11
-manualSendBtn.Parent = pageManual
-
-local manualSendCorner = Instance.new("UICorner")
-manualSendCorner.CornerRadius = UDim.new(0, 6)
-manualSendCorner.Parent = manualSendBtn
-
-local manualStatusBox = Instance.new("Frame")
-manualStatusBox.Size = UDim2.new(1, -20, 0, 74)
-manualStatusBox.Position = UDim2.new(0, 10, 0, 155)
-manualStatusBox.BackgroundColor3 = Color3.fromRGB(24, 28, 42)
-manualStatusBox.BorderSizePixel = 0
-manualStatusBox.Parent = pageManual
-
-local manualStatusCorner = Instance.new("UICorner")
-manualStatusCorner.CornerRadius = UDim.new(0, 7)
-manualStatusCorner.Parent = manualStatusBox
+local manualQtyInput = Instance.new("TextBox")
+manualQtyInput.Size = UDim2.new(1, 0, 0, 26)
+manualQtyInput.Position = UDim2.new(0, 0, 0, 68)
+manualQtyInput.BackgroundColor3 = Color3.fromRGB(24, 28, 42)
+manualQtyInput.Text = "1"
+manualQtyInput.PlaceholderText = "Jumlah kirim (contoh: 20)"
+manualQtyInput.TextColor3 = Color3.fromRGB(240, 245, 255)
+manualQtyInput.Font = Enum.Font.GothamBold
+manualQtyInput.TextSize = 11
+manualQtyInput.ClearTextOnFocus = false
+manualQtyInput.Parent = pageManual
+Instance.new("UICorner", manualQtyInput).CornerRadius = UDim.new(0, 6)
 
 local manualStatusLabel = Instance.new("TextLabel")
-manualStatusLabel.Size = UDim2.new(1, -12, 1, -8)
-manualStatusLabel.Position = UDim2.new(0, 6, 0, 4)
-manualStatusLabel.BackgroundTransparency = 1
-manualStatusLabel.Text = "Siap kirim manual. Pilih player & item, isi nominal lalu klik KIRIM SEKARANG."
-manualStatusLabel.TextColor3 = Color3.fromRGB(148, 226, 213)
-manualStatusLabel.Font = Enum.Font.GothamMedium
+manualStatusLabel.Size = UDim2.new(1, 0, 0, 48)
+manualStatusLabel.Position = UDim2.new(0, 0, 0, 100)
+manualStatusLabel.BackgroundColor3 = Color3.fromRGB(24, 28, 42)
+manualStatusLabel.Text = "Siap kirim manual (auto-kloter maks 20 slot/trade)."
+manualStatusLabel.TextColor3 = Color3.fromRGB(180, 195, 220)
+manualStatusLabel.Font = Enum.Font.Gotham
 manualStatusLabel.TextSize = 10
 manualStatusLabel.TextWrapped = true
-manualStatusLabel.TextXAlignment = Enum.TextXAlignment.Left
-manualStatusLabel.TextYAlignment = Enum.TextYAlignment.Top
-manualStatusLabel.Parent = manualStatusBox
+manualStatusLabel.Parent = pageManual
+Instance.new("UICorner", manualStatusLabel).CornerRadius = UDim.new(0, 6)
 
--- Overlay Dropdown Menu (Mengambang di atas halaman Manual)
-local dropdownOverlay = Instance.new("Frame")
-dropdownOverlay.Name = "DropdownOverlay"
-dropdownOverlay.Size = UDim2.new(1, -20, 0, 145)
-dropdownOverlay.Position = UDim2.new(0, 10, 0, 50)
-dropdownOverlay.BackgroundColor3 = Color3.fromRGB(20, 24, 38)
-dropdownOverlay.BorderSizePixel = 0
-dropdownOverlay.Visible = false
-dropdownOverlay.ZIndex = 40
-dropdownOverlay.Parent = pageManual
-
-local dropOverlayCorner = Instance.new("UICorner")
-dropOverlayCorner.CornerRadius = UDim.new(0, 8)
-dropOverlayCorner.Parent = dropdownOverlay
-
-local dropOverlayStroke = Instance.new("UIStroke")
-dropOverlayStroke.Color = Color3.fromRGB(56, 189, 248)
-dropOverlayStroke.Thickness = 1.4
-dropOverlayStroke.Parent = dropdownOverlay
-
-local dropdownScroll = Instance.new("ScrollingFrame")
-dropdownScroll.Size = UDim2.new(1, -8, 1, -8)
-dropdownScroll.Position = UDim2.new(0, 4, 0, 4)
-dropdownScroll.BackgroundTransparency = 1
-dropdownScroll.BorderSizePixel = 0
-dropdownScroll.ScrollBarThickness = 4
-dropdownScroll.ScrollBarImageColor3 = Color3.fromRGB(56, 189, 248)
-dropdownScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-dropdownScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-dropdownScroll.ZIndex = 41
-dropdownScroll.Parent = dropdownOverlay
-
-local dropdownListLayout = Instance.new("UIListLayout")
-dropdownListLayout.SortOrder = Enum.SortOrder.LayoutOrder
-dropdownListLayout.Padding = UDim.new(0, 3)
-dropdownListLayout.Parent = dropdownScroll
+local sendManualBtn = Instance.new("TextButton")
+sendManualBtn.Size = UDim2.new(1, 0, 0, 30)
+sendManualBtn.Position = UDim2.new(0, 0, 0, 156)
+sendManualBtn.BackgroundColor3 = Color3.fromRGB(16, 185, 129)
+sendManualBtn.Text = "Kirim Sekarang"
+sendManualBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+sendManualBtn.Font = Enum.Font.GothamBold
+sendManualBtn.TextSize = 11
+sendManualBtn.Parent = pageManual
+Instance.new("UICorner", sendManualBtn).CornerRadius = UDim.new(0, 6)
 
 -- ==========================================
--- HALAMAN 3: CEK ENCHANT (REFRESH & CEK)
+-- PAGE 3: CEK ENCHANT (MURNI DARI MEMORI TANPA BUKA TAS)
 -- ==========================================
-local enchantHeaderLbl = Instance.new("TextLabel")
-enchantHeaderLbl.Size = UDim2.new(1, -20, 0, 16)
-enchantHeaderLbl.Position = UDim2.new(0, 10, 0, 2)
-enchantHeaderLbl.BackgroundTransparency = 1
-enchantHeaderLbl.Text = "Cek Enchant Stone & Status Enchant UI:"
-enchantHeaderLbl.TextColor3 = Color3.fromRGB(165, 185, 220)
-enchantHeaderLbl.Font = Enum.Font.GothamBold
-enchantHeaderLbl.TextSize = 10
-enchantHeaderLbl.TextXAlignment = Enum.TextXAlignment.Left
-enchantHeaderLbl.Parent = pageEnchant
+local enchantHeaderLabel = Instance.new("TextLabel")
+enchantHeaderLabel.Size = UDim2.new(1, 0, 0, 16)
+enchantHeaderLabel.Position = UDim2.new(0, 0, 0, 0)
+enchantHeaderLabel.BackgroundTransparency = 1
+enchantHeaderLabel.Text = "Cek Enchant Stone (Direct Memory Scan):"
+enchantHeaderLabel.TextColor3 = Color3.fromRGB(210, 220, 245)
+enchantHeaderLabel.Font = Enum.Font.GothamBold
+enchantHeaderLabel.TextSize = 10
+enchantHeaderLabel.TextXAlignment = Enum.TextXAlignment.Left
+enchantHeaderLabel.Parent = pageEnchant
 
-local enchantRefreshBtn = Instance.new("TextButton")
-enchantRefreshBtn.Size = UDim2.new(0.48, -12, 0, 28)
-enchantRefreshBtn.Position = UDim2.new(0, 10, 0, 22)
-enchantRefreshBtn.BackgroundColor3 = Color3.fromRGB(37, 99, 235)
-enchantRefreshBtn.Text = "Refresh"
-enchantRefreshBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-enchantRefreshBtn.Font = Enum.Font.GothamBold
-enchantRefreshBtn.TextSize = 11
-enchantRefreshBtn.Parent = pageEnchant
+local refreshEnchBtn = Instance.new("TextButton")
+refreshEnchBtn.Size = UDim2.new(0.49, 0, 0, 24)
+refreshEnchBtn.Position = UDim2.new(0, 0, 0, 20)
+refreshEnchBtn.BackgroundColor3 = Color3.fromRGB(37, 99, 235)
+refreshEnchBtn.Text = "Refresh"
+refreshEnchBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+refreshEnchBtn.Font = Enum.Font.GothamBold
+refreshEnchBtn.TextSize = 10
+refreshEnchBtn.Parent = pageEnchant
+Instance.new("UICorner", refreshEnchBtn).CornerRadius = UDim.new(0, 6)
 
-local enchantRefreshCorner = Instance.new("UICorner")
-enchantRefreshCorner.CornerRadius = UDim.new(0, 6)
-enchantRefreshCorner.Parent = enchantRefreshBtn
+local checkEnchBtn = Instance.new("TextButton")
+checkEnchBtn.Size = UDim2.new(0.49, 0, 0, 24)
+checkEnchBtn.Position = UDim2.new(0.51, 0, 0, 20)
+checkEnchBtn.BackgroundColor3 = Color3.fromRGB(16, 185, 129)
+checkEnchBtn.Text = "Cek"
+checkEnchBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+checkEnchBtn.Font = Enum.Font.GothamBold
+checkEnchBtn.TextSize = 10
+checkEnchBtn.Parent = pageEnchant
+Instance.new("UICorner", checkEnchBtn).CornerRadius = UDim.new(0, 6)
 
-local enchantCheckBtn = Instance.new("TextButton")
-enchantCheckBtn.Size = UDim2.new(0.52, -12, 0, 28)
-enchantCheckBtn.Position = UDim2.new(0.48, 2, 0, 22)
-enchantCheckBtn.BackgroundColor3 = Color3.fromRGB(16, 185, 129)
-enchantCheckBtn.Text = "Cek"
-enchantCheckBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-enchantCheckBtn.Font = Enum.Font.GothamBold
-enchantCheckBtn.TextSize = 11
-enchantCheckBtn.Parent = pageEnchant
+local enchantOutputBox = Instance.new("TextLabel")
+enchantOutputBox.Size = UDim2.new(1, 0, 0, 176)
+enchantOutputBox.Position = UDim2.new(0, 0, 0, 50)
+enchantOutputBox.BackgroundColor3 = Color3.fromRGB(24, 28, 42)
+enchantOutputBox.Text = "Klik Refresh / Cek untuk memindai memori..."
+enchantOutputBox.TextColor3 = Color3.fromRGB(225, 235, 255)
+enchantOutputBox.Font = Enum.Font.Gotham
+enchantOutputBox.TextSize = 10
+enchantOutputBox.TextWrapped = true
+enchantOutputBox.TextXAlignment = Enum.TextXAlignment.Left
+enchantOutputBox.TextYAlignment = Enum.TextYAlignment.Top
+enchantOutputBox.Parent = pageEnchant
+Instance.new("UICorner", enchantOutputBox).CornerRadius = UDim.new(0, 6)
 
-local enchantCheckCorner = Instance.new("UICorner")
-enchantCheckCorner.CornerRadius = UDim.new(0, 6)
-enchantCheckCorner.Parent = enchantCheckBtn
-
-local enchantResultBox = Instance.new("Frame")
-enchantResultBox.Size = UDim2.new(1, -20, 0, 174)
-enchantResultBox.Position = UDim2.new(0, 10, 0, 56)
-enchantResultBox.BackgroundColor3 = Color3.fromRGB(24, 28, 42)
-enchantResultBox.BorderSizePixel = 0
-enchantResultBox.Parent = pageEnchant
-
-local enchantResultCorner = Instance.new("UICorner")
-enchantResultCorner.CornerRadius = UDim.new(0, 7)
-enchantResultCorner.Parent = enchantResultBox
-
-local enchantResultStroke = Instance.new("UIStroke")
-enchantResultStroke.Color = Color3.fromRGB(45, 55, 78)
-enchantResultStroke.Thickness = 1
-enchantResultStroke.Parent = enchantResultBox
-
-local enchantScroll = Instance.new("ScrollingFrame")
-enchantScroll.Size = UDim2.new(1, -10, 1, -10)
-enchantScroll.Position = UDim2.new(0, 5, 0, 5)
-enchantScroll.BackgroundTransparency = 1
-enchantScroll.BorderSizePixel = 0
-enchantScroll.ScrollBarThickness = 4
-enchantScroll.ScrollBarImageColor3 = Color3.fromRGB(56, 189, 248)
-enchantScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-enchantScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-enchantScroll.Parent = enchantResultBox
-
-local enchantResultLabel = Instance.new("TextLabel")
-enchantResultLabel.Size = UDim2.new(1, -6, 0, 0)
-enchantResultLabel.AutomaticSize = Enum.AutomaticSize.Y
-enchantResultLabel.BackgroundTransparency = 1
-enchantResultLabel.Text = "Tekan [Refresh] untuk menyegarkan data UI, lalu tekan [Cek] untuk melihat rincian semua Enchant Stone & status Enchant yang terdeteksi."
-enchantResultLabel.TextColor3 = Color3.fromRGB(215, 228, 250)
-enchantResultLabel.Font = Enum.Font.GothamMedium
-enchantResultLabel.TextSize = 10
-enchantResultLabel.TextWrapped = true
-enchantResultLabel.TextXAlignment = Enum.TextXAlignment.Left
-enchantResultLabel.TextYAlignment = Enum.TextYAlignment.Top
-enchantResultLabel.Parent = enchantScroll
+local enchPad = Instance.new("UIPadding")
+enchPad.PaddingTop = UDim.new(0, 6)
+enchPad.PaddingLeft = UDim.new(0, 8)
+enchPad.PaddingRight = UDim.new(0, 8)
+enchPad.Parent = enchantOutputBox
 
 -- Footer Copyright
 local copyrightLabel = Instance.new("TextLabel")
-copyrightLabel.Name = "CopyrightLabel"
-copyrightLabel.Size = UDim2.new(1, -20, 0, 18)
-copyrightLabel.Position = UDim2.new(0, 10, 1, -22)
+copyrightLabel.Size = UDim2.new(1, -20, 0, 16)
+copyrightLabel.Position = UDim2.new(0, 10, 1, -18)
 copyrightLabel.BackgroundTransparency = 1
 copyrightLabel.Text = "© 2026 axystore • All Rights Reserved"
 copyrightLabel.TextColor3 = Color3.fromRGB(130, 142, 172)
 copyrightLabel.Font = Enum.Font.GothamSemibold
-copyrightLabel.TextSize = 10
+copyrightLabel.TextSize = 9
 copyrightLabel.TextXAlignment = Enum.TextXAlignment.Center
 copyrightLabel.Parent = mainFrame
 
 -- ==========================================
--- 4. SWITCH TAB HALAMAN & HELPER STATUS
+-- 5. FUNGSI UPDATE TAMPILAN & TOMBOL GUI
 -- ==========================================
-local currentDropdownMode = nil -- nil | "player" | "item"
-
-local function closeDropdown()
-    currentDropdownMode = nil
-    dropdownOverlay.Visible = false
-end
-
-local function switchPage(pageName)
-    STATE.activePage = pageName
-    closeDropdown()
-
-    pageAuto.Visible    = (pageName == "auto")
-    pageManual.Visible  = (pageName == "manual")
-    pageEnchant.Visible = (pageName == "enchant")
-
-    local activeBg   = Color3.fromRGB(37, 99, 235)
-    local inactiveBg = Color3.fromRGB(22, 26, 39)
-    local activeTxt  = Color3.fromRGB(255, 255, 255)
-    local inactiveTxt = Color3.fromRGB(160, 175, 205)
-
-    tabAutoBtn.BackgroundColor3    = (pageName == "auto") and activeBg or inactiveBg
-    tabAutoBtn.TextColor3          = (pageName == "auto") and activeTxt or inactiveTxt
-
-    tabManualBtn.BackgroundColor3  = (pageName == "manual") and activeBg or inactiveBg
-    tabManualBtn.TextColor3        = (pageName == "manual") and activeTxt or inactiveTxt
-
-    tabEnchantBtn.BackgroundColor3 = (pageName == "enchant") and activeBg or inactiveBg
-    tabEnchantBtn.TextColor3       = (pageName == "enchant") and activeTxt or inactiveTxt
-end
-
-tabAutoBtn.MouseButton1Click:Connect(function() switchPage("auto") end)
-tabManualBtn.MouseButton1Click:Connect(function() switchPage("manual") end)
-tabEnchantBtn.MouseButton1Click:Connect(function() switchPage("enchant") end)
-
-switchPage("auto")
-
 local function updateStatus(msg, color)
-    if STATE.destroyed then return end
-    local c = color or Color3.fromRGB(148, 226, 213)
-    if statusLabel and statusLabel.Parent then
-        statusLabel.Text = "Status: " .. msg
-        statusLabel.TextColor3 = c
-    end
-    if manualStatusLabel and manualStatusLabel.Parent then
-        manualStatusLabel.Text = msg
-        manualStatusLabel.TextColor3 = c
-    end
+    statusLabel.Text = "Status: " .. msg
+    statusLabel.TextColor3 = color or Color3.fromRGB(148, 226, 213)
 end
 
 local function refreshStats()
-    if STATE.destroyed or not statsLabel or not statsLabel.Parent then return end
-    local count = 0
-    for _ in pairs(STATE.inventoryCache) do
-        count = count + 1
-    end
-    STATE.totalScannedItems = count
     statsLabel.Text = string.format(
         "Akun: %s | Terbaca: %d ID | Terkirim: %d",
         LocalPlayer.Name,
-        STATE.totalScannedItems,
+        STATE.totalReadableIDs,
         STATE.totalItemsSent
     )
 end
 
-local function unloadScript()
-    if STATE.destroyed then return end
-    STATE.destroyed = true
-    STATE.enabled = false
+local function updateEnchantTabView(inventory, totalIDs)
+    local lines = { "STOK ENCHANT STONE (MEMORI):" }
+    local totalStoneCount = 0
 
-    for _, conn in ipairs(STATE.connections) do
-        pcall(function()
-            if conn and conn.Connected then
-                conn:Disconnect()
-            end
-        end)
+    for _, stoneName in ipairs(ENCHANT_STONE_ORDER) do
+        local cnt = inventory[stoneName] and #inventory[stoneName] or 0
+        totalStoneCount = totalStoneCount + cnt
+        table.insert(lines, string.format("• %s: %d", stoneName, cnt))
     end
-    STATE.connections = {}
 
-    if screenGui then
-        pcall(function()
-            screenGui:Destroy()
-        end)
-    end
-    _G.AxystoreCleanup = nil
-end
+    local sharkCount = inventory["Blob Shark"] and #inventory["Blob Shark"] or 0
+    table.insert(lines, string.format("• Blob Shark: %d", sharkCount))
+    table.insert(lines, string.format("Total Batu: %d | Total ID Memori: %d", totalStoneCount, totalIDs))
 
-_G.AxystoreCleanup = unloadScript
-
-local exitConfirmPending = false
-exitBtn.MouseButton1Click:Connect(function()
-    if not exitConfirmPending then
-        exitConfirmPending = true
-        exitBtn.Text = "?"
-        exitBtn.BackgroundColor3 = Color3.fromRGB(234, 88, 12)
-        updateStatus("Ketuk [?] lagi dalam 3d untuk EXIT total!", Color3.fromRGB(255, 190, 110))
-
-        task.delay(3, function()
-            if exitConfirmPending and not STATE.destroyed and exitBtn and exitBtn.Parent then
-                exitConfirmPending = false
-                exitBtn.Text = "X"
-                exitBtn.BackgroundColor3 = Color3.fromRGB(185, 45, 55)
-            end
-        end)
+    local rodEnchants = scanEquippedRodEnchants()
+    table.insert(lines, "\nENCHANT JORAN TERPASANG:")
+    if #rodEnchants > 0 then
+        for _, info in ipairs(rodEnchants) do
+            table.insert(lines, "• " .. info)
+        end
     else
-        unloadScript()
+        table.insert(lines, "• (Tidak ada joran ber-enchant aktif)")
     end
-end)
 
-toggleBtn.MouseButton1Click:Connect(function()
-    STATE.enabled = not STATE.enabled
-    if STATE.enabled then
-        toggleBtn.BackgroundColor3 = Color3.fromRGB(16, 185, 129)
-        toggleBtn.Text = "AUTO-TRADE: AKTIF (AMAN)"
-        miniLogoStroke.Color = Color3.fromRGB(56, 189, 248)
-        updateStatus("Standby menunggu order...", Color3.fromRGB(148, 226, 213))
-    else
-        toggleBtn.BackgroundColor3 = Color3.fromRGB(220, 53, 69)
-        toggleBtn.Text = "AUTO-TRADE: JEDA (OFF)"
-        miniLogoStroke.Color = Color3.fromRGB(239, 68, 68)
-        updateStatus("Dijeda manual oleh user.", Color3.fromRGB(255, 170, 170))
-    end
-end)
-
-saveUrlBtn.MouseButton1Click:Connect(function()
-    saveServerConfig(urlInput.Text, keyInput.Text)
-    urlInput.Text = CONFIG.SERVER_URL
-    saveUrlBtn.Text = "OK!"
-    saveUrlBtn.BackgroundColor3 = Color3.fromRGB(16, 185, 129)
-    updateStatus("Link server disimpan! Mengecek koneksi...", Color3.fromRGB(125, 211, 252))
-
-    task.spawn(function()
-        local res = apiCall("/api/orders/pending?warehouse=" .. LocalPlayer.Name, "GET")
-        if res then
-            updateStatus("Server terhubung!", Color3.fromRGB(110, 231, 183))
-        else
-            updateStatus("Link tersimpan, tapi server belum merespons.", Color3.fromRGB(255, 200, 110))
-        end
-        task.wait(2)
-        if not STATE.destroyed and saveUrlBtn and saveUrlBtn.Parent then
-            saveUrlBtn.Text = "Simpan"
-            saveUrlBtn.BackgroundColor3 = Color3.fromRGB(37, 99, 235)
-        end
-    end)
-end)
-
-pingBtn.MouseButton1Click:Connect(function()
-    pingBtn.Text = "..."
-    task.spawn(function()
-        local res = apiCall("/api/orders/pending?warehouse=" .. LocalPlayer.Name, "GET")
-        if not STATE.destroyed and pingBtn and pingBtn.Parent then
-            if res then
-                pingBtn.Text = "OK"
-                pingBtn.BackgroundColor3 = Color3.fromRGB(16, 140, 100)
-                updateStatus("Koneksi backend aktif!", Color3.fromRGB(110, 231, 183))
-            else
-                pingBtn.Text = "ERR"
-                pingBtn.BackgroundColor3 = Color3.fromRGB(185, 50, 60)
-                updateStatus("Gagal terhubung ke link server.", Color3.fromRGB(255, 120, 120))
-            end
-        end
-        task.wait(2.5)
-        if not STATE.destroyed and pingBtn and pingBtn.Parent then
-            pingBtn.Text = "Tes"
-            pingBtn.BackgroundColor3 = Color3.fromRGB(45, 55, 80)
-        end
-    end)
-end)
-
--- ==========================================
--- 5. HELPER JEDA ACAK, REMOTE & SAFE ANTI-AFK
--- ==========================================
-local function randomDelay(minSec, maxSec)
-    local duration = minSec + (math.random() * (maxSec - minSec))
-    task.wait(duration)
+    enchantOutputBox.Text = table.concat(lines, "\n")
 end
 
-local function getNetFolder()
-    local packages = ReplicatedStorage:FindFirstChild("Packages")
-    local index = packages and packages:FindFirstChild("_Index")
-    local sleitnick = index and index:FindFirstChild(CONFIG.NET_PACKAGE)
-    return sleitnick and sleitnick:FindFirstChild("net")
-end
-
-local function invokeNet(remoteName, ...)
-    if STATE.destroyed then return false, "Script dihentikan" end
-    if not remoteName or remoteName == "" then
-        return false, "Remote belum diatur"
+local function refreshStockMonitor(forceDbRebuild)
+    if forceDbRebuild then
+        buildItemDatabase(true)
     end
 
-    local netFolder = getNetFolder()
-    local remote = netFolder and netFolder:FindFirstChild(remoteName)
-    if not remote then
-        return false, "Remote tidak ditemukan: " .. tostring(remoteName)
-    end
-
-    local args = { ... }
-    return pcall(function()
-        return remote:InvokeServer(unpack(args))
-    end)
-end
-
-local function performSafeAntiAFK()
-    if STATE.destroyed then return end
-    pcall(function()
-        local cam = Workspace.CurrentCamera
-        if cam then
-            local orig = cam.CFrame
-            cam.CFrame = orig * CFrame.Angles(0, math.rad(0.05), 0)
-            task.wait(0.05)
-            cam.CFrame = orig
-        end
-    end)
-end
-
-local function initAntiAFK()
-    addConn(LocalPlayer.Idled:Connect(function()
-        performSafeAntiAFK()
-    end))
-
-    task.spawn(function()
-        while not STATE.destroyed and task.wait(math.random(540, 720)) do
-            if STATE.destroyed then break end
-            performSafeAntiAFK()
-        end
-    end)
-end
-
-local function initAutoReconnect()
-    if not CONFIG.AUTO_RECONNECT then return end
-
-    addConn(GuiService.ErrorMessageChanged:Connect(function(errMsg)
-        if STATE.destroyed then return end
-        if errMsg and errMsg ~= "" then
-            updateStatus("Terputus! Rejoin otomatis...", Color3.fromRGB(255, 200, 100))
-            task.wait(5)
-            if not STATE.destroyed then
-                TeleportService:Teleport(game.PlaceId, LocalPlayer)
-            end
-        end
-    end))
-end
-
--- ==========================================
--- 6. PENDETEKSI LAYAR TRADE GAME
--- ==========================================
-local function isGuiActuallyVisible(guiObj)
-    local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
-    local current = guiObj
-    while current and current ~= playerGui do
-        if current:IsA("ScreenGui") and not current.Enabled then
-            return false
-        elseif current:IsA("GuiObject") and not current.Visible then
-            return false
-        end
-        current = current.Parent
-    end
-    return current ~= nil
-end
-
-local function isTradeWindowOpen()
-    local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
-    if not playerGui then return false end
-
-    for _, obj in ipairs(playerGui:GetDescendants()) do
-        if obj:IsA("GuiObject") and obj.Visible and (not screenGui or not obj:IsDescendantOf(screenGui)) then
-            local nameLower = string.lower(obj.Name)
-            local parentGui = obj:FindFirstAncestorWhichIsA("ScreenGui")
-            local screenNameLower = parentGui and string.lower(parentGui.Name) or ""
-
-            if (string.find(nameLower, "trade") or string.find(screenNameLower, "trade"))
-                and not string.find(nameLower, "request")
-                and not string.find(nameLower, "invite")
-                and not string.find(nameLower, "notif") then
-                if obj.AbsoluteSize.X >= 220 and obj.AbsoluteSize.Y >= 160 then
-                    if isGuiActuallyVisible(obj) then
-                        return true
-                    end
-                end
-            end
-        end
-    end
-    return false
-end
-
-local function waitForTradeOpen(timeout)
-    local elapsed = 0
-    while elapsed < timeout and not STATE.destroyed do
-        if isTradeWindowOpen() then
-            randomDelay(0.55, 0.95)
-            return true
-        end
-        task.wait(0.3)
-        elapsed = elapsed + 0.3
-    end
-    return false
-end
-
-local function waitForTradeClose(timeout)
-    local elapsed = 0
-    while elapsed < timeout and not STATE.destroyed do
-        if not isTradeWindowOpen() then
-            randomDelay(1.3, 2.2)
-            return true
-        end
-        task.wait(0.4)
-        elapsed = elapsed + 0.4
-    end
-    return false
-end
-
--- ==========================================
--- 7. PASSIVE UI CACHE + AUTO-SCROLL BACKPACK SCANNER (100% ANTI-KICK)
--- ==========================================
-local function isValidInstanceUUID(str)
-    if type(str) ~= "string" then return false end
-    if string.match(str, "^%x+%-%x+%-%x+%-%x+%-%x+$") then
-        return true
-    end
-    if #str >= 20 and string.match(str, "^[%x%-_]+$") then
-        return true
-    end
-    return false
-end
-
-local function cleanText(str)
-    local s = tostring(str or ""):gsub("<[^>]+>", "")
-    s = s:gsub("%s+", " "):gsub("^%s*(.-)%s*$", "%1")
-    return s
-end
-
-local function matchesSingleCandidate(rawCandidate, targetCanonicalName)
-    if rawCandidate == nil then return false end
-    local strVal = cleanText(rawCandidate)
-    if strVal == "" then return false end
-
-    local checkLower = string.lower(strVal)
-    local targetLower = string.lower(targetCanonicalName)
-
-    if checkLower == targetLower then
-        return true
-    end
-
-    local aliases = CONFIG.ITEM_ALIASES[targetCanonicalName]
-    if aliases then
-        for _, alias in ipairs(aliases) do
-            if checkLower == alias then
-                return true
-            end
-        end
-    end
-
-    return false
-end
-
-local function matchesTargetEntry(entry, targetCanonicalName)
-    if not entry or not entry.candidates then return false end
-    for _, cand in ipairs(entry.candidates) do
-        if matchesSingleCandidate(cand, targetCanonicalName) then
-            return true
-        end
-    end
-    return false
-end
-
-local function upsertCachedEntry(uuid)
-    if not isValidInstanceUUID(uuid) then return nil end
-    local entry = STATE.inventoryCache[uuid]
-    if not entry then
-        entry = {
-            uuid = uuid,
-            candidates = {},
-            seenCand = {},
-            locked = false,
-        }
-        STATE.inventoryCache[uuid] = entry
-    end
-    return entry
-end
-
-local function addCandidateToEntry(entry, val)
-    if not entry or val == nil then return end
-    local s = cleanText(val)
-    if s == "" or isValidInstanceUUID(s) then return end
-    if not entry.seenCand[s] then
-        entry.seenCand[s] = true
-        table.insert(entry.candidates, s)
-    end
-end
-
-local function inspectSingleGuiCard(guiObj)
-    if not guiObj or (screenGui and guiObj:IsDescendantOf(screenGui)) then return nil end
-
-    local attrUUID = guiObj:GetAttribute("UUID") or guiObj:GetAttribute("Uuid") or guiObj:GetAttribute("uuid")
-    local resolvedUUID = isValidInstanceUUID(guiObj.Name) and guiObj.Name
-        or (isValidInstanceUUID(attrUUID) and attrUUID or nil)
-
-    if not resolvedUUID then return nil end
-
-    local entry = upsertCachedEntry(resolvedUUID)
-    if not entry then return nil end
-
-    if guiObj:GetAttribute("Favorited") == true or guiObj:GetAttribute("Locked") == true or guiObj:GetAttribute("Equipped") == true then
-        entry.locked = true
-    end
-
-    for _, attrKey in ipairs({ "ItemName", "Name", "DisplayName", "Id", "ItemId", "Title" }) do
-        local attrVal = guiObj:GetAttribute(attrKey)
-        if attrVal ~= nil then
-            addCandidateToEntry(entry, attrVal)
-        end
-    end
-
-    for _, child in ipairs(guiObj:GetDescendants()) do
-        if child:IsA("TextLabel") and child.Text ~= "" then
-            addCandidateToEntry(entry, child.Text)
-        end
-    end
-
-    return entry
-end
-
-local function extractPacketItems(tbl, depth)
-    if type(tbl) ~= "table" or (depth or 0) > 4 then return end
-
-    local uid = tbl.UUID or tbl.Uuid or tbl.uuid or tbl.Guid or tbl.GUID
-    if isValidInstanceUUID(uid) then
-        local entry = upsertCachedEntry(uid)
-        if entry then
-            if tbl.Favorited == true or tbl.favorited == true or tbl.Locked == true or tbl.locked == true or tbl.Equipped == true then
-                entry.locked = true
-            end
-            for _, field in ipairs({ "Name", "name", "ItemName", "itemName", "DisplayName", "displayName", "Id", "id", "ItemId", "itemId" }) do
-                local v = tbl[field]
-                if type(v) == "string" or type(v) == "number" then
-                    addCandidateToEntry(entry, v)
-                end
-            end
-        end
-    end
-
-    for k, v in pairs(tbl) do
-        if isValidInstanceUUID(k) and type(v) == "table" then
-            local entry = upsertCachedEntry(k)
-            if entry then
-                if v.Favorited == true or v.favorited == true or v.Locked == true or v.locked == true or v.Equipped == true then
-                    entry.locked = true
-                end
-                for _, field in ipairs({ "Name", "name", "ItemName", "itemName", "DisplayName", "displayName", "Id", "id", "ItemId", "itemId" }) do
-                    local val = v[field]
-                    if type(val) == "string" or type(val) == "number" then
-                        addCandidateToEntry(entry, val)
-                    end
-                end
-            end
-        elseif type(v) == "table" then
-            extractPacketItems(v, (depth or 0) + 1)
-        end
-    end
-end
-
-local function initPassiveListeners()
-    local netFolder = getNetFolder()
-    if netFolder then
-        for _, child in ipairs(netFolder:GetChildren()) do
-            if child:IsA("RemoteEvent") then
-                addConn(child.OnClientEvent:Connect(function(...)
-                    if STATE.destroyed then return end
-                    local args = { ... }
-                    for _, arg in ipairs(args) do
-                        if type(arg) == "table" then
-                            extractPacketItems(arg, 0)
-                        end
-                    end
-                end))
-            end
-        end
-    end
-
-    local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
-    if playerGui then
-        addConn(playerGui.DescendantAdded:Connect(function(desc)
-            if STATE.destroyed or (screenGui and desc:IsDescendantOf(screenGui)) then return end
-            if isValidInstanceUUID(desc.Name) then
-                task.defer(function()
-                    if desc and desc.Parent then
-                        inspectSingleGuiCard(desc)
-                    end
-                end)
-            elseif desc:IsA("TextLabel") then
-                local cur = desc.Parent
-                for _ = 1, 4 do
-                    if not cur or cur == playerGui then break end
-                    if isValidInstanceUUID(cur.Name) then
-                        task.defer(function()
-                            if cur and cur.Parent then
-                                inspectSingleGuiCard(cur)
-                            end
-                        end)
-                        break
-                    end
-                    cur = cur.Parent
-                end
-            end
-        end))
-    end
-end
-
-local function scanVisiblePlayerGuiCards()
-    local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
-    local activeScroller = nil
-    if not playerGui then return nil end
-
-    for _, guiObj in ipairs(playerGui:GetDescendants()) do
-        if not screenGui or not guiObj:IsDescendantOf(screenGui) then
-            local entry = inspectSingleGuiCard(guiObj)
-            if entry and not activeScroller then
-                local scroller = guiObj:FindFirstAncestorWhichIsA("ScrollingFrame")
-                if scroller and isGuiActuallyVisible(scroller) then
-                    activeScroller = scroller
-                end
-            end
-        end
-    end
+    local inventory, totalIDs = scanInventoryMemory()
+    STATE.evoStock = #inventory["Evolved Enchant Stone"]
+    STATE.blobSharkStock = #inventory["Blob Shark"]
 
     refreshStats()
-    return activeScroller
-end
-
-local function scanFullInventoryWithAutoScroll(updateProgress)
-    if STATE.isScanning then return end
-    STATE.isScanning = true
-
-    local scroller = scanVisiblePlayerGuiCards()
-    if scroller and scroller.Parent then
-        local origPos = scroller.CanvasPosition
-        local maxScrollY = math.max(0, scroller.AbsoluteCanvasSize.Y - scroller.AbsoluteWindowSize.Y)
-
-        if maxScrollY > 0 then
-            local stepY = math.max(120, math.floor(scroller.AbsoluteWindowSize.Y * 0.75))
-            local currentY = 0
-
-            while currentY <= maxScrollY + stepY and not STATE.destroyed do
-                scroller.CanvasPosition = Vector2.new(origPos.X, math.min(currentY, maxScrollY))
-                task.wait(0.11)
-                scanVisiblePlayerGuiCards()
-
-                if updateProgress then
-                    updateStatus(string.format("Memindai tas... (%d ID terbaca)", STATE.totalScannedItems), Color3.fromRGB(125, 211, 252))
-                end
-
-                if currentY >= maxScrollY then
-                    break
-                end
-                currentY = currentY + stepY
-            end
-
-            if scroller and scroller.Parent then
-                scroller.CanvasPosition = origPos
-                task.wait(0.08)
-                scanVisiblePlayerGuiCards()
-            end
-        end
-    end
-
-    STATE.isScanning = false
-    refreshStats()
-end
-
-local function countCachedItem(targetCanonicalName)
-    local cnt = 0
-    for _, entry in pairs(STATE.inventoryCache) do
-        if not entry.locked and matchesTargetEntry(entry, targetCanonicalName) then
-            cnt = cnt + 1
-        end
-    end
-    return cnt
-end
-
-local function collectAvailableUUIDs(targetItemName, quantityNeeded)
-    scanVisiblePlayerGuiCards()
-
-    local uuids = {}
-    for _, entry in pairs(STATE.inventoryCache) do
-        if not entry.locked and matchesTargetEntry(entry, targetItemName) then
-            table.insert(uuids, entry.uuid)
-            if quantityNeeded and #uuids >= quantityNeeded then
-                return uuids
-            end
-        end
-    end
-
-    if #uuids < (quantityNeeded or 1) then
-        scanFullInventoryWithAutoScroll(false)
-        uuids = {}
-        for _, entry in pairs(STATE.inventoryCache) do
-            if not entry.locked and matchesTargetEntry(entry, targetItemName) then
-                table.insert(uuids, entry.uuid)
-                if quantityNeeded and #uuids >= quantityNeeded then
-                    return uuids
-                end
-            end
-        end
-    end
-
-    return uuids
-end
-
-local function refreshStockMonitor(useAutoScroll)
-    if STATE.destroyed then return end
-    if useAutoScroll then
-        scanFullInventoryWithAutoScroll(true)
-    else
-        scanVisiblePlayerGuiCards()
-    end
-
-    if STATE.destroyed or not stockLabel or not stockLabel.Parent then return end
-
-    STATE.evoStock = countCachedItem("Evolved Enchant Stone")
-    STATE.blobSharkStock = countCachedItem("Blob Shark")
+    updateEnchantTabView(inventory, totalIDs)
 
     local limit = CONFIG.STOCK_WARNING_THRESHOLD
     local isEvoLow = STATE.evoStock < limit
@@ -1630,350 +1209,220 @@ local function refreshStockMonitor(useAutoScroll)
         miniLogoStroke.Color = STATE.enabled and Color3.fromRGB(56, 189, 248) or Color3.fromRGB(239, 68, 68)
         STATE.lastLowStockAlertTime = 0
     end
+
+    updateStatus(string.format("Selesai! Evo: %d | Shark: %d (Total %d ID)", STATE.evoStock, STATE.blobSharkStock, totalIDs))
 end
 
+toggleBtn.MouseButton1Click:Connect(function()
+    STATE.enabled = not STATE.enabled
+    if STATE.enabled then
+        toggleBtn.BackgroundColor3 = Color3.fromRGB(16, 185, 129)
+        toggleBtn.Text = "AUTO-TRADE: AKTIF (AMAN)"
+        miniLogoStroke.Color = Color3.fromRGB(56, 189, 248)
+        updateStatus("Standby menunggu order...", Color3.fromRGB(148, 226, 213))
+    else
+        toggleBtn.BackgroundColor3 = Color3.fromRGB(220, 53, 69)
+        toggleBtn.Text = "AUTO-TRADE: JEDA (OFF)"
+        miniLogoStroke.Color = Color3.fromRGB(239, 68, 68)
+        updateStatus("Dijeda manual oleh user.", Color3.fromRGB(255, 170, 170))
+    end
+end)
+
+saveUrlBtn.MouseButton1Click:Connect(function()
+    saveServerConfig(urlInput.Text, keyInput.Text)
+    urlInput.Text = CONFIG.SERVER_URL
+    saveUrlBtn.Text = "OK!"
+    saveUrlBtn.BackgroundColor3 = Color3.fromRGB(16, 185, 129)
+    updateStatus("Link server disimpan! Mengecek koneksi...", Color3.fromRGB(125, 211, 252))
+
+    task.spawn(function()
+        local res = apiCall("/api/orders/pending?warehouse=" .. LocalPlayer.Name, "GET")
+        if res then
+            updateStatus("Server baru terhubung!", Color3.fromRGB(110, 231, 183))
+        else
+            updateStatus("Link tersimpan, tapi server belum merespons.", Color3.fromRGB(255, 200, 110))
+        end
+        task.wait(2)
+        saveUrlBtn.Text = "Simpan"
+        saveUrlBtn.BackgroundColor3 = Color3.fromRGB(37, 99, 235)
+    end)
+end)
+
+pingBtn.MouseButton1Click:Connect(function()
+    pingBtn.Text = "..."
+    task.spawn(function()
+        local res = apiCall("/api/orders/pending?warehouse=" .. LocalPlayer.Name, "GET")
+        if res then
+            pingBtn.Text = "OK"
+            pingBtn.BackgroundColor3 = Color3.fromRGB(16, 140, 100)
+            updateStatus("Koneksi backend aktif!", Color3.fromRGB(110, 231, 183))
+        else
+            pingBtn.Text = "ERR"
+            pingBtn.BackgroundColor3 = Color3.fromRGB(185, 50, 60)
+            updateStatus("Gagal terhubung ke link server.", Color3.fromRGB(255, 120, 120))
+        end
+        task.wait(2.5)
+        pingBtn.Text = "Tes"
+        pingBtn.BackgroundColor3 = Color3.fromRGB(45, 55, 80)
+    end)
+end)
+
 scanStockBtn.MouseButton1Click:Connect(function()
-    if STATE.isScanning then return end
     scanStockBtn.Text = "Memindai..."
     task.spawn(function()
         refreshStockMonitor(true)
-        if not STATE.destroyed and scanStockBtn and scanStockBtn.Parent then
-            scanStockBtn.Text = string.format("Terbaca %d ID!", STATE.totalScannedItems)
-            if STATE.totalScannedItems == 0 then
-                updateStatus("0 slot UI! Buka menu Barang/Ikan dulu lalu klik Hitung Stok.", Color3.fromRGB(255, 205, 110))
-            else
-                updateStatus(string.format("Selesai! Evo: %d | Shark: %d (Total %d ID)", STATE.evoStock, STATE.blobSharkStock, STATE.totalScannedItems), Color3.fromRGB(110, 231, 183))
-            end
-        end
-        task.wait(2)
-        if not STATE.destroyed and scanStockBtn and scanStockBtn.Parent then
-            scanStockBtn.Text = "Hitung Stok"
-        end
+        scanStockBtn.Text = "Hitung Stok"
     end)
 end)
 
-dumpIdBtn.MouseButton1Click:Connect(function()
-    dumpIdBtn.Text = "..."
+debugBtn.MouseButton1Click:Connect(function()
+    refreshStockMonitor(true)
+    if #STATE.unmappedSamples > 0 then
+        updateStatus("ID belum terpetakan: " .. table.concat(STATE.unmappedSamples, ", "), Color3.fromRGB(255, 215, 120))
+    else
+        updateStatus(string.format("Semua %d ID memori dikenali!", STATE.totalReadableIDs), Color3.fromRGB(110, 231, 183))
+    end
+end)
+
+refreshEnchBtn.MouseButton1Click:Connect(function()
+    refreshStockMonitor(true)
+end)
+
+checkEnchBtn.MouseButton1Click:Connect(function()
+    refreshStockMonitor(false)
+end)
+
+-- ==========================================
+-- 6. HELPER JEDA ACAK, REMOTE & ANTI-AFK
+-- ==========================================
+local function randomDelay(minSec, maxSec)
+    task.wait(minSec + (math.random() * (maxSec - minSec)))
+end
+
+local function getNetFolder()
+    local packages = ReplicatedStorage:WaitForChild("Packages", 15)
+    local index = packages and packages:WaitForChild("_Index", 15)
+    local sleitnick = index and index:FindFirstChild(CONFIG.NET_PACKAGE)
+    return sleitnick and sleitnick:FindFirstChild("net")
+end
+
+local function invokeNet(remoteName, ...)
+    if not remoteName or remoteName == "" then
+        return false, "Remote belum diatur"
+    end
+
+    local netFolder = getNetFolder()
+    local remote = netFolder and netFolder:FindFirstChild(remoteName)
+    if not remote then
+        return false, "Remote tidak ditemukan: " .. tostring(remoteName)
+    end
+
+    local args = { ... }
+    return pcall(function()
+        return remote:InvokeServer(unpack(args))
+    end)
+end
+
+local function initAntiAFK()
+    LocalPlayer.Idled:Connect(function()
+        VirtualUser:CaptureController()
+        VirtualUser:ClickButton2(Vector2.new())
+    end)
+
     task.spawn(function()
-        scanVisiblePlayerGuiCards()
-        local freq = {}
-
-        for _, entry in pairs(STATE.inventoryCache) do
-            for _, cand in ipairs(entry.candidates) do
-                local key = tostring(cand)
-                if not string.match(key, "^x%d+$") then
-                    freq[key] = (freq[key] or 0) + 1
-                end
-            end
-        end
-
-        local sorted = {}
-        for k, count in pairs(freq) do
-            table.insert(sorted, { label = k, count = count })
-        end
-        table.sort(sorted, function(a, b) return a.count > b.count end)
-
-        local lines = {
-            string.format("=== AXYSTORE UI DIAGNOSTIC (%s) ===", LocalPlayer.Name),
-            string.format("Total UUID Tercatat: %d", STATE.totalScannedItems)
-        }
-        for i = 1, math.min(15, #sorted) do
-            table.insert(lines, string.format("%d. %s = %dx", i, sorted[i].label, sorted[i].count))
-        end
-
-        local report = table.concat(lines, "\n")
-        print(report)
-
-        local clipFn = setclipboard or toclipboard or (syn and syn.write_clipboard)
-        if type(clipFn) == "function" then
-            pcall(clipFn, report)
-        end
-
-        if not STATE.destroyed then
-            if #sorted > 0 then
-                updateStatus(string.format("Top UI: %s (%dx) - disalin!", sorted[1].label, sorted[1].count), Color3.fromRGB(125, 211, 252))
-            else
-                updateStatus("0 UI terbaca. Buka menu Barang/Ikan lalu coba lagi!", Color3.fromRGB(255, 195, 110))
-            end
-            dumpIdBtn.Text = "OK"
-            task.wait(2)
-            if not STATE.destroyed and dumpIdBtn and dumpIdBtn.Parent then
-                dumpIdBtn.Text = "Cek UI"
-            end
+        while task.wait(math.random(480, 660)) do
+            pcall(function()
+                VirtualUser:CaptureController()
+                VirtualUser:ClickButton2(Vector2.new())
+            end)
         end
     end)
-end)
+end
+
+local function initAutoReconnect()
+    if not CONFIG.AUTO_RECONNECT then return end
+
+    GuiService.ErrorMessageChanged:Connect(function(errMsg)
+        if errMsg and errMsg ~= "" then
+            updateStatus("Terputus! Rejoin otomatis...", Color3.fromRGB(255, 200, 100))
+            task.wait(5)
+            TeleportService:Teleport(game.PlaceId, LocalPlayer)
+        end
+    end)
+end
 
 -- ==========================================
--- 8. LOGIKA DROPDOWN MANUAL KIRIM & CEK ENCHANT
+-- 7. PENDETEKSI LAYAR TRADE GAME
 -- ==========================================
-local function clearDropdownItems()
-    for _, child in ipairs(dropdownScroll:GetChildren()) do
-        if child:IsA("TextButton") or child:IsA("TextLabel") then
-            child:Destroy()
-        end
-    end
-end
-
-local function updateSelectedPlayerLabel()
-    if STATE.selectedPlayerName then
-        local plr = Players:FindFirstChild(STATE.selectedPlayerName)
-        if plr then
-            if plr.DisplayName ~= plr.Name then
-                playerDropBtn.Text = string.format("  %s (@%s)  ▼", plr.DisplayName, plr.Name)
-            else
-                playerDropBtn.Text = string.format("  @%s  ▼", plr.Name)
-            end
-        else
-            playerDropBtn.Text = string.format("  @%s (Keluar)  ▼", STATE.selectedPlayerName)
-        end
-    else
-        playerDropBtn.Text = "  -- Pilih Player --  ▼"
-    end
-end
-
-local function updateSelectedItemLabel()
-    local spec = CONFIG.MANUAL_ITEMS[STATE.selectedItemIndex]
-    if spec then
-        local stockCnt = countCachedItem(spec.name)
-        itemDropBtn.Text = string.format("  %s (Stok: %d)  ▼", spec.label, stockCnt)
-    else
-        itemDropBtn.Text = "  -- Pilih Item --  ▼"
-    end
-end
-
-local function populatePlayerDropdown()
-    clearDropdownItems()
-    local otherPlayers = {}
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= LocalPlayer then
-            table.insert(otherPlayers, plr)
-        end
-    end
-    table.sort(otherPlayers, function(a, b)
-        return string.lower(a.Name) < string.lower(b.Name)
-    end)
-
-    if #otherPlayers == 0 then
-        local emptyLbl = Instance.new("TextLabel")
-        emptyLbl.Size = UDim2.new(1, -6, 0, 28)
-        emptyLbl.BackgroundTransparency = 1
-        emptyLbl.Text = "Tidak ada player lain di server ini."
-        emptyLbl.TextColor3 = Color3.fromRGB(255, 190, 120)
-        emptyLbl.Font = Enum.Font.GothamMedium
-        emptyLbl.TextSize = 10
-        emptyLbl.ZIndex = 42
-        emptyLbl.Parent = dropdownScroll
-        return
-    end
-
-    for idx, plr in ipairs(otherPlayers) do
-        local optBtn = Instance.new("TextButton")
-        optBtn.Size = UDim2.new(1, -6, 0, 26)
-        optBtn.LayoutOrder = idx
-        optBtn.BackgroundColor3 = (STATE.selectedPlayerName == plr.Name)
-            and Color3.fromRGB(37, 99, 235)
-            or Color3.fromRGB(30, 36, 54)
-        optBtn.TextColor3 = Color3.fromRGB(240, 245, 255)
-        optBtn.Font = Enum.Font.GothamSemibold
-        optBtn.TextSize = 10
-        optBtn.TextXAlignment = Enum.TextXAlignment.Left
-        optBtn.ZIndex = 42
-
-        if plr.DisplayName ~= plr.Name then
-            optBtn.Text = string.format("  %s (@%s)", plr.DisplayName, plr.Name)
-        else
-            optBtn.Text = string.format("  @%s", plr.Name)
-        end
-
-        local c = Instance.new("UICorner")
-        c.CornerRadius = UDim.new(0, 5)
-        c.Parent = optBtn
-
-        optBtn.MouseButton1Click:Connect(function()
-            STATE.selectedPlayerName = plr.Name
-            updateSelectedPlayerLabel()
-            closeDropdown()
-            updateStatus("Target player dipilih: @" .. plr.Name, Color3.fromRGB(125, 211, 252))
-        end)
-
-        optBtn.Parent = dropdownScroll
-    end
-end
-
-local function populateItemDropdown()
-    clearDropdownItems()
-    scanVisiblePlayerGuiCards()
-
-    for idx, spec in ipairs(CONFIG.MANUAL_ITEMS) do
-        local stockCnt = countCachedItem(spec.name)
-        local optBtn = Instance.new("TextButton")
-        optBtn.Size = UDim2.new(1, -6, 0, 26)
-        optBtn.LayoutOrder = idx
-        optBtn.BackgroundColor3 = (STATE.selectedItemIndex == idx)
-            and Color3.fromRGB(37, 99, 235)
-            or Color3.fromRGB(30, 36, 54)
-        optBtn.Text = string.format("  %s  [Stok: %d]", spec.label, stockCnt)
-        optBtn.TextColor3 = Color3.fromRGB(240, 245, 255)
-        optBtn.Font = Enum.Font.GothamSemibold
-        optBtn.TextSize = 10
-        optBtn.TextXAlignment = Enum.TextXAlignment.Left
-        optBtn.ZIndex = 42
-
-        local c = Instance.new("UICorner")
-        c.CornerRadius = UDim.new(0, 5)
-        c.Parent = optBtn
-
-        optBtn.MouseButton1Click:Connect(function()
-            STATE.selectedItemIndex = idx
-            updateSelectedItemLabel()
-            closeDropdown()
-            updateStatus("Item dipilih: " .. spec.label, Color3.fromRGB(125, 211, 252))
-        end)
-
-        optBtn.Parent = dropdownScroll
-    end
-end
-
-playerDropBtn.MouseButton1Click:Connect(function()
-    if currentDropdownMode == "player" then
-        closeDropdown()
-    else
-        currentDropdownMode = "player"
-        dropdownOverlay.Position = UDim2.new(0, 10, 0, 49)
-        populatePlayerDropdown()
-        dropdownOverlay.Visible = true
-    end
-end)
-
-refreshPlayerBtn.MouseButton1Click:Connect(function()
-    updateSelectedPlayerLabel()
-    if currentDropdownMode == "player" then
-        populatePlayerDropdown()
-    end
-    local countOthers = math.max(0, #Players:GetPlayers() - 1)
-    refreshPlayerBtn.Text = "OK!"
-    updateStatus(string.format("Daftar player diperbarui (%d player di server).", countOthers), Color3.fromRGB(110, 231, 183))
-    task.delay(1.2, function()
-        if not STATE.destroyed and refreshPlayerBtn and refreshPlayerBtn.Parent then
-            refreshPlayerBtn.Text = "Refresh"
-        end
-    end)
-end)
-
-itemDropBtn.MouseButton1Click:Connect(function()
-    if currentDropdownMode == "item" then
-        closeDropdown()
-    else
-        currentDropdownMode = "item"
-        dropdownOverlay.Position = UDim2.new(0, 10, 0, 99)
-        populateItemDropdown()
-        dropdownOverlay.Visible = true
-    end
-end)
-
--- Fitur Halaman 3: Cek Enchant (Refresh & Cek)
-local function runEnchantInspection(autoScrollFirst)
-    if autoScrollFirst then
-        scanFullInventoryWithAutoScroll(false)
-    else
-        scanVisiblePlayerGuiCards()
-    end
-
-    local stoneTypes = {
-        { key = "Evolved Enchant Stone", label = "Evolved Enchant Stone" },
-        { key = "Super Enchant Stone",   label = "Super Enchant Stone" },
-        { key = "Enchant Stone",         label = "Enchant Stone" },
-        { key = "Runic Enchant Stone",   label = "Runic Enchant Stone" },
-        { key = "Candy Enchant Stone",   label = "Candy Enchant Stone" },
-        { key = "Eggy Enchant Stone",    label = "Eggy Enchant Stone" },
-    }
-
-    local lines = { "📦 STOK ENCHANT STONE (TERBACA):" }
-    local totalStones = 0
-    for _, st in ipairs(stoneTypes) do
-        local cnt = countCachedItem(st.key)
-        totalStones = totalStones + cnt
-        table.insert(lines, string.format("• %s: %d", st.label, cnt))
-    end
-    table.insert(lines, string.format("Total Batu Enchant: %d ID", totalStones))
-    table.insert(lines, "")
-    table.insert(lines, "✨ STATUS ENCHANT JORAN / UI TERBUKA:")
-
-    local detectedEnchants = {}
-    local seenLines = {}
+local function isGuiActuallyVisible(guiObj)
     local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
-    if playerGui then
-        for _, obj in ipairs(playerGui:GetDescendants()) do
-            if obj:IsA("TextLabel") and obj.Text ~= "" and (not screenGui or not obj:IsDescendantOf(screenGui)) then
-                if isGuiActuallyVisible(obj) then
-                    local txt = cleanText(obj.Text)
-                    local txtLower = string.lower(txt)
-                    if #txt >= 3 and #txt <= 60 and not seenLines[txt] then
-                        for _, kw in ipairs(CONFIG.KNOWN_ROD_ENCHANTS) do
-                            if string.find(txtLower, kw, 1, true) then
-                                seenLines[txt] = true
-                                table.insert(detectedEnchants, txt)
-                                break
-                            end
-                        end
-                    end
+    local current = guiObj
+    while current and current ~= playerGui do
+        if current:IsA("ScreenGui") and not current.Enabled then
+            return false
+        elseif current:IsA("GuiObject") and not current.Visible then
+            return false
+        end
+        current = current.Parent
+    end
+    return current ~= nil
+end
+
+local function isTradeWindowOpen()
+    local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
+    if not playerGui then return false end
+
+    for _, obj in ipairs(playerGui:GetDescendants()) do
+        if obj:IsA("GuiObject") and obj.Visible and not obj:IsDescendantOf(screenGui) then
+            local nameLower = string.lower(obj.Name)
+            local parentGui = obj:FindFirstAncestorWhichIsA("ScreenGui")
+            local screenNameLower = parentGui and string.lower(parentGui.Name) or ""
+
+            if (string.find(nameLower, "trade") or string.find(screenNameLower, "trade"))
+                and not string.find(nameLower, "request")
+                and not string.find(nameLower, "invite")
+                and not string.find(nameLower, "notif") then
+                if obj.AbsoluteSize.X >= 220 and obj.AbsoluteSize.Y >= 160 and isGuiActuallyVisible(obj) then
+                    return true
                 end
             end
         end
     end
-
-    if #detectedEnchants > 0 then
-        for i = 1, math.min(12, #detectedEnchants) do
-            table.insert(lines, "• " .. detectedEnchants[i])
-        end
-    else
-        table.insert(lines, "• Belum ada teks enchant joran aktif di layar (buka menu Joran / Altar Enchant lalu klik Cek).")
-    end
-
-    enchantResultLabel.Text = table.concat(lines, "\n")
+    return false
 end
 
-enchantRefreshBtn.MouseButton1Click:Connect(function()
-    enchantRefreshBtn.Text = "..."
-    task.spawn(function()
-        scanVisiblePlayerGuiCards()
-        updateSelectedItemLabel()
-        refreshStockMonitor(false)
-        enchantResultLabel.Text = string.format(
-            "🔄 UI disegarkan (%d ID terbaca di cache).\nKlik tombol [Cek] untuk menampilkan rincian lengkap Enchant Stone & status Enchant UI.",
-            STATE.totalScannedItems
-        )
-        if not STATE.destroyed and enchantRefreshBtn and enchantRefreshBtn.Parent then
-            enchantRefreshBtn.Text = "OK!"
+local function waitForTradeOpen(timeout)
+    local elapsed = 0
+    while elapsed < timeout do
+        if isTradeWindowOpen() then
+            randomDelay(0.55, 0.95)
+            return true
         end
-        task.wait(1.2)
-        if not STATE.destroyed and enchantRefreshBtn and enchantRefreshBtn.Parent then
-            enchantRefreshBtn.Text = "Refresh"
-        end
-    end)
-end)
+        task.wait(0.3)
+        elapsed = elapsed + 0.3
+    end
+    return false
+end
 
-enchantCheckBtn.MouseButton1Click:Connect(function()
-    if STATE.isScanning then return end
-    enchantCheckBtn.Text = "Mengecek..."
-    enchantResultLabel.Text = "⏳ Sedang memindai UI & tas..."
-    task.spawn(function()
-        runEnchantInspection(true)
-        updateSelectedItemLabel()
-        refreshStockMonitor(false)
-        if not STATE.destroyed and enchantCheckBtn and enchantCheckBtn.Parent then
-            enchantCheckBtn.Text = "Cek"
+local function waitForTradeClose(timeout)
+    local elapsed = 0
+    while elapsed < timeout do
+        if not isTradeWindowOpen() then
+            randomDelay(1.3, 2.2)
+            return true
         end
-    end)
-end)
+        task.wait(0.4)
+        elapsed = elapsed + 0.4
+    end
+    return false
+end
 
 -- ==========================================
--- 9. VALIDASI KESIAPAN PEMBELI & EKSEKUSI TRADE
+-- 8. VALIDASI PEMBELI & EKSEKUSI TRADE (AUTO + MANUAL)
 -- ==========================================
 local function findPlayerCaseInsensitive(username)
     if not username then return nil end
-    local target = string.lower(tostring(username))
+    local target = string.lower(tostring(username):gsub("^%s*(.-)%s*$", "%1"))
     for _, plr in ipairs(Players:GetPlayers()) do
         if string.lower(plr.Name) == target then
             return plr
@@ -2010,6 +1459,18 @@ local function isBuyerFullyLoaded(buyerPlayer)
     return true, "Siap"
 end
 
+local function teleportToBuyer(buyerPlayer)
+    local myChar = LocalPlayer.Character
+    local buyerChar = buyerPlayer and buyerPlayer.Character
+    if myChar and myChar:FindFirstChild("HumanoidRootPart") and buyerChar and buyerChar:FindFirstChild("HumanoidRootPart") then
+        local offsetX = (math.random() - 0.5) * 1.6
+        myChar.HumanoidRootPart.CFrame = buyerChar.HumanoidRootPart.CFrame * CFrame.new(offsetX, 0, -3.2)
+        randomDelay(0.7, 1.2)
+        return true
+    end
+    return false
+end
+
 local function chunkUUIDs(uuidList, maxPerBatch)
     local batches = {}
     local currentBatch = {}
@@ -2026,14 +1487,16 @@ local function chunkUUIDs(uuidList, maxPerBatch)
     return batches
 end
 
-local function executeSingleTradeBatch(buyer, category, batchUUIDs, batchIndex, totalBatches)
-    if STATE.destroyed then return false, "Script dihentikan" end
-
+local function executeSingleTradeBatch(buyer, category, batchUUIDs, batchIndex, totalBatches, allowWhenPaused)
     if isTradeWindowOpen() then
         updateStatus("Menunggu layar trade lama tutup...", Color3.fromRGB(255, 210, 120))
         if not waitForTradeClose(CONFIG.TRADE_CLOSE_TIMEOUT) then
             return false, "Timeout layar trade sebelumnya"
         end
+    end
+
+    if not teleportToBuyer(buyer) then
+        return false, "Karakter pembeli belum siap"
     end
 
     updateStatus(string.format("Request trade ke %s (%d/%d)...", buyer.Name, batchIndex, totalBatches), Color3.fromRGB(130, 200, 255))
@@ -2047,10 +1510,9 @@ local function executeSingleTradeBatch(buyer, category, batchUUIDs, batchIndex, 
     end
 
     local insertedCount = 0
-    local sentUUIDsInBatch = {}
     for idx, uuid in ipairs(batchUUIDs) do
-        if STATE.destroyed then
-            return false, "Script dihentikan"
+        if not allowWhenPaused and not STATE.enabled then
+            return false, "Dihentikan manual dari GUI"
         end
         if not isTradeWindowOpen() then
             return false, "Trade ditutup pembeli saat isi item"
@@ -2060,7 +1522,6 @@ local function executeSingleTradeBatch(buyer, category, batchUUIDs, batchIndex, 
         local addOk = invokeNet(CONFIG.REMOTES.ADD_ITEM, category, uuid)
         if addOk then
             insertedCount = insertedCount + 1
-            table.insert(sentUUIDsInBatch, uuid)
         end
         randomDelay(0.45, 0.85)
     end
@@ -2070,14 +1531,14 @@ local function executeSingleTradeBatch(buyer, category, batchUUIDs, batchIndex, 
     end
 
     randomDelay(0.9, 1.5)
-    if STATE.destroyed or not isTradeWindowOpen() then
+    if not isTradeWindowOpen() then
         return false, "Trade batal sebelum Accept"
     end
 
     invokeNet(CONFIG.REMOTES.ACCEPT_TRADE, true)
     randomDelay(1.3, 2.1)
 
-    if STATE.destroyed or not isTradeWindowOpen() then
+    if not isTradeWindowOpen() then
         return false, "Trade batal sebelum Confirm"
     end
 
@@ -2088,103 +1549,65 @@ local function executeSingleTradeBatch(buyer, category, batchUUIDs, batchIndex, 
         return false, "Timeout pembeli confirm akhir"
     end
 
-    for _, sentUid in ipairs(sentUUIDsInBatch) do
-        STATE.inventoryCache[sentUid] = nil
-    end
-    refreshStats()
-    updateSelectedItemLabel()
-
     return true, insertedCount
 end
 
--- Handler Tombol KIRIM SEKARANG (Manual Trade)
-manualSendBtn.MouseButton1Click:Connect(function()
-    closeDropdown()
-    if STATE.destroyed or STATE.isProcessing then
-        updateStatus("Sedang memproses trade lain, tunggu selesai...", Color3.fromRGB(255, 200, 110))
+-- Handler Tombol Kirim Manual
+sendManualBtn.MouseButton1Click:Connect(function()
+    if STATE.isProcessing then
+        manualStatusLabel.Text = "Sedang memproses trade lain, tunggu selesai..."
         return
     end
 
-    if not STATE.selectedPlayerName then
-        updateStatus("Pilih player tujuan di dropdown dulu!", Color3.fromRGB(255, 130, 130))
-        return
-    end
-
-    local buyer = findPlayerCaseInsensitive(STATE.selectedPlayerName)
+    local targetName = manualTargetInput.Text
+    local buyer = findPlayerCaseInsensitive(targetName)
     if not buyer then
-        updateStatus("Player @" .. tostring(STATE.selectedPlayerName) .. " sudah keluar server!", Color3.fromRGB(255, 130, 130))
+        manualStatusLabel.Text = "Pembeli '" .. tostring(targetName) .. "' tidak ditemukan di server!"
         return
     end
 
-    local itemSpec = CONFIG.MANUAL_ITEMS[STATE.selectedItemIndex]
-    if not itemSpec then
-        updateStatus("Pilih item yang akan dikirim dulu!", Color3.fromRGB(255, 130, 130))
-        return
-    end
-
-    local qty = math.floor(tonumber(customQtyInput.Text) or 0)
-    if qty < 1 then
-        updateStatus("Masukkan nominal custom minimal 1!", Color3.fromRGB(255, 130, 130))
-        return
-    end
-
-    STATE.isProcessing = true
-    manualSendBtn.Text = "MENGIRIM..."
-    manualSendBtn.BackgroundColor3 = Color3.fromRGB(217, 119, 6)
+    local qty = math.max(1, math.floor(tonumber(manualQtyInput.Text) or 1))
+    local specEntry = manualItemList[selectedManualIdx]
+    local itemSpec = CONFIG.ITEM_MAP[specEntry.code]
 
     task.spawn(function()
-        local allUUIDs = collectAvailableUUIDs(itemSpec.name, qty)
-        if #allUUIDs < qty then
-            updateStatus(string.format("Stok %s kurang! Butuh %d, terbaca %d (buka Barang lalu Hitung Stok).", itemSpec.label, qty, #allUUIDs), Color3.fromRGB(255, 110, 110))
+        STATE.isProcessing = true
+        sendManualBtn.Text = "Mengirim..."
+
+        local uuids = collectAvailableUUIDs(itemSpec.name, qty)
+        if #uuids < qty then
+            manualStatusLabel.Text = string.format("Stok %s kurang! Butuh %d, terbaca %d.", itemSpec.name, qty, #uuids)
             STATE.isProcessing = false
-            if not STATE.destroyed and manualSendBtn and manualSendBtn.Parent then
-                manualSendBtn.Text = "KIRIM SEKARANG"
-                manualSendBtn.BackgroundColor3 = Color3.fromRGB(16, 185, 129)
-            end
+            sendManualBtn.Text = "Kirim Sekarang"
             return
         end
 
-        local batches = chunkUUIDs(allUUIDs, CONFIG.MAX_SLOTS_PER_TRADE)
-        local totalBatches = #batches
-        local totalSent = 0
-
-        for batchIdx, batchUUIDs in ipairs(batches) do
-            if STATE.destroyed then break end
-            local currentBuyer = findPlayerCaseInsensitive(STATE.selectedPlayerName)
-            if not currentBuyer then
-                updateStatus(string.format("Player keluar saat kirim (%d/%d terkirim).", totalSent, qty), Color3.fromRGB(255, 170, 110))
-                break
-            end
-
-            local ok, res = executeSingleTradeBatch(currentBuyer, itemSpec.category, batchUUIDs, batchIdx, totalBatches)
+        local batches = chunkUUIDs(uuids, CONFIG.MAX_SLOTS_PER_TRADE)
+        local sent = 0
+        for idx, batch in ipairs(batches) do
+            manualStatusLabel.Text = string.format("Mengirim kloter %d/%d ke %s...", idx, #batches, buyer.Name)
+            local ok, res = executeSingleTradeBatch(buyer, itemSpec.category, batch, idx, #batches, true)
             if not ok then
-                updateStatus(string.format("Gagal di kloter %d/%d: %s (%d/%d terkirim)", batchIdx, totalBatches, tostring(res), totalSent, qty), Color3.fromRGB(255, 130, 110))
-                break
+                manualStatusLabel.Text = "Gagal: " .. tostring(res)
+                refreshStockMonitor(false)
+                STATE.isProcessing = false
+                sendManualBtn.Text = "Kirim Sekarang"
+                return
             end
-
-            totalSent = totalSent + res
+            sent = sent + res
         end
 
-        if totalSent > 0 then
-            STATE.totalItemsSent = STATE.totalItemsSent + totalSent
-            refreshStats()
-            refreshStockMonitor(false)
-            updateSelectedItemLabel()
-            if totalSent >= qty then
-                updateStatus(string.format("✅ Sukses kirim %dx %s ke @%s!", totalSent, itemSpec.label, buyer.Name), Color3.fromRGB(110, 231, 183))
-            end
-        end
-
+        STATE.totalItemsSent = STATE.totalItemsSent + sent
+        refreshStockMonitor(false)
+        manualStatusLabel.Text = string.format("Sukses kirim %dx %s ke %s!", sent, itemSpec.name, buyer.Name)
         STATE.isProcessing = false
-        if not STATE.destroyed and manualSendBtn and manualSendBtn.Parent then
-            manualSendBtn.Text = "KIRIM SEKARANG"
-            manualSendBtn.BackgroundColor3 = Color3.fromRGB(16, 185, 129)
-        end
+        sendManualBtn.Text = "Kirim Sekarang"
     end)
 end)
 
+-- Proses Order Otomatis dari Backend
 local function processOrder(order)
-    if STATE.destroyed or not STATE.enabled or STATE.isProcessing then return end
+    if not STATE.enabled or STATE.isProcessing then return end
 
     local buyer = findPlayerCaseInsensitive(order.buyer_username)
     if not buyer then
@@ -2218,28 +1641,30 @@ local function processOrder(order)
             STATE.isProcessing = false
             return
         end
-        invokeNet(CONFIG.REMOTES.REQUEST_TRADE, buyer)
-        if waitForTradeOpen(CONFIG.TRADE_OPEN_TIMEOUT) then
-            invokeNet(CONFIG.REMOTES.ADD_TOKEN, totalAmount)
-            randomDelay(1.0, 1.6)
-            invokeNet(CONFIG.REMOTES.ACCEPT_TRADE, true)
-            randomDelay(1.3, 2.0)
-            invokeNet(CONFIG.REMOTES.CONFIRM_TRADE)
-            if waitForTradeClose(CONFIG.TRADE_CLOSE_TIMEOUT) then
-                STATE.orderRetryTimers[orderKey] = nil
-                apiCall("/api/orders/complete", "POST", {
-                    order_id = order.order_id,
-                    fulfilled_by = LocalPlayer.Name,
-                    sent_amount = totalAmount,
-                    status = "completed"
-                })
-                STATE.completedOrders = STATE.completedOrders + 1
-                STATE.totalItemsSent = STATE.totalItemsSent + totalAmount
-                refreshStats()
+        if teleportToBuyer(buyer) then
+            invokeNet(CONFIG.REMOTES.REQUEST_TRADE, buyer)
+            if waitForTradeOpen(CONFIG.TRADE_OPEN_TIMEOUT) then
+                invokeNet(CONFIG.REMOTES.ADD_TOKEN, totalAmount)
+                randomDelay(1.0, 1.6)
+                invokeNet(CONFIG.REMOTES.ACCEPT_TRADE, true)
+                randomDelay(1.3, 2.0)
+                invokeNet(CONFIG.REMOTES.CONFIRM_TRADE)
+                if waitForTradeClose(CONFIG.TRADE_CLOSE_TIMEOUT) then
+                    STATE.orderRetryTimers[orderKey] = nil
+                    apiCall("/api/orders/complete", "POST", {
+                        order_id = order.order_id,
+                        fulfilled_by = LocalPlayer.Name,
+                        sent_amount = totalAmount,
+                        status = "completed"
+                    })
+                    STATE.completedOrders = STATE.completedOrders + 1
+                    STATE.totalItemsSent = STATE.totalItemsSent + totalAmount
+                    refreshStats()
+                end
+            else
+                STATE.orderRetryTimers[orderKey] = os.clock() + CONFIG.RETRY_COOLDOWN
+                updateStatus(buyer.Name .. " belum acc, coba lagi 15d...", Color3.fromRGB(255, 210, 120))
             end
-        else
-            STATE.orderRetryTimers[orderKey] = os.clock() + CONFIG.RETRY_COOLDOWN
-            updateStatus(buyer.Name .. " belum acc, coba lagi 15d...", Color3.fromRGB(255, 210, 120))
         end
         STATE.isProcessing = false
         return
@@ -2247,12 +1672,13 @@ local function processOrder(order)
 
     local allUUIDs = collectAvailableUUIDs(itemSpec.name, totalAmount)
     if #allUUIDs < totalAmount then
-        updateStatus(string.format("STOK KURANG! %s (%d/%d) - Buka Barang 1x!", itemSpec.name, #allUUIDs, totalAmount), Color3.fromRGB(255, 110, 110))
+        updateStatus(string.format("STOK KURANG! %s (%d/%d)", itemSpec.name, #allUUIDs, totalAmount), Color3.fromRGB(255, 110, 110))
         apiCall("/api/orders/alert", "POST", {
             order_id = order.order_id,
             status = "out_of_stock",
-            message = string.format("Stok %s di %s kurang (butuh %d, terbaca %d)", itemSpec.name, LocalPlayer.Name, totalAmount, #allUUIDs)
+            message = string.format("Stok %s di %s kurang (butuh %d, ada %d)", itemSpec.name, LocalPlayer.Name, totalAmount, #allUUIDs)
         })
+        refreshStockMonitor(false)
         STATE.isProcessing = false
         return
     end
@@ -2262,7 +1688,8 @@ local function processOrder(order)
     local totalSent = 0
 
     for batchIdx, batchUUIDs in ipairs(batches) do
-        if STATE.destroyed or not STATE.enabled then
+        if not STATE.enabled then
+            refreshStockMonitor(false)
             STATE.isProcessing = false
             return
         end
@@ -2280,11 +1707,12 @@ local function processOrder(order)
             else
                 updateStatus("Pembeli keluar sebelum trade, menunggu masuk lagi...", Color3.fromRGB(255, 210, 120))
             end
+            refreshStockMonitor(false)
             STATE.isProcessing = false
             return
         end
 
-        local ok, res = executeSingleTradeBatch(currentBuyer, itemSpec.category, batchUUIDs, batchIdx, totalBatches)
+        local ok, res = executeSingleTradeBatch(currentBuyer, itemSpec.category, batchUUIDs, batchIdx, totalBatches, false)
         if not ok then
             STATE.orderRetryTimers[orderKey] = os.clock() + CONFIG.RETRY_COOLDOWN
 
@@ -2300,6 +1728,7 @@ local function processOrder(order)
                 updateStatus(string.format("%s (%s), ulang 15d...", currentBuyer.Name, tostring(res)), Color3.fromRGB(255, 210, 120))
             end
 
+            refreshStockMonitor(false)
             STATE.isProcessing = false
             return
         end
@@ -2317,26 +1746,37 @@ local function processOrder(order)
 
     STATE.completedOrders = STATE.completedOrders + 1
     STATE.totalItemsSent = STATE.totalItemsSent + totalSent
-    refreshStats()
+    refreshStockMonitor(false)
     updateStatus(string.format("Selesai kirim %dx %s ke %s!", totalSent, itemSpec.name, buyer.Name), Color3.fromRGB(120, 255, 170))
     STATE.isProcessing = false
 end
 
 -- ==========================================
--- 10. MAIN LOOP
+-- 9. MAIN LOOP (ORDER POLLING & STOCK MONITOR)
 -- ==========================================
-initPassiveListeners()
 initAntiAFK()
 initAutoReconnect()
 
 task.spawn(function()
-    while not STATE.destroyed and task.wait(CONFIG.POLL_INTERVAL) do
-        if STATE.destroyed then break end
+    task.wait(1.5)
+    refreshStockMonitor(true)
+end)
+
+task.spawn(function()
+    while task.wait(CONFIG.STOCK_SCAN_INTERVAL) do
+        if not STATE.isProcessing then
+            refreshStockMonitor(false)
+        end
+    end
+end)
+
+task.spawn(function()
+    while task.wait(CONFIG.POLL_INTERVAL) do
         if STATE.enabled and not STATE.isProcessing then
             local data = apiCall("/api/orders/pending?warehouse=" .. LocalPlayer.Name, "GET")
             if data and data.orders and #data.orders > 0 then
                 for _, order in ipairs(data.orders) do
-                    if STATE.destroyed or not STATE.enabled then break end
+                    if not STATE.enabled then break end
                     processOrder(order)
                     randomDelay(1.5, 2.5)
                 end
