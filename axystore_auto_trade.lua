@@ -1,6 +1,6 @@
 --[[
   © 2026 axystore - All Rights Reserved
-  AXYSTORE NO-TP v2.3 (NO-TELEPORT + EXIT UNLOAD + SMART INVENTORY RESOLVER)
+  AXYSTORE NO-TP v2.4 (NO-TELEPORT + EXIT UNLOAD + DEEP INVENTORY RESOLVER)
   Executor : Delta Executor (Android / Redfinger)
   Protocol : sleitnick_net@0.2.0
 ]]
@@ -71,6 +71,8 @@ local CONFIG = {
         ["token_plaza"]           = { category = "Currency",       name = "Token Plaza" },
     },
 
+    -- Alias exact-match (mencegah "Enchant Stone" memakan "Evolved Enchant Stone"
+    -- dan mencegah "Blob" memakan "Blob Shark" atau "Ikan Pelangi Blobby")
     ITEM_ALIASES = {
         ["Enchant Stone"] = {
             "enchant stone", "enchant_stone", "enchantstone",
@@ -82,7 +84,8 @@ local CONFIG = {
         },
         ["Evolved Enchant Stone"] = {
             "evolved enchant stone", "evolved_enchant_stone", "evolvedenchantstone",
-            "batu pesona berevolusi", "batu pesona evolusi", "batu evolved enchant"
+            "evolved stone", "evolvedstone", "evo stone",
+            "batu pesona berevolusi", "batu pesona evolusi", "batu evolved enchant", "pesona berevolusi"
         },
         ["Runic Enchant Stone"] = {
             "runic enchant stone", "runic_enchant_stone", "runicenchantstone",
@@ -158,6 +161,7 @@ local STATE = {
     evoStock = 0,
     blobSharkStock = 0,
     lastLowStockAlertTime = 0,
+    lastEntries = {},
     playerSpawnTimes = {},
     orderRetryTimers = {},
     connections = {},
@@ -325,7 +329,6 @@ titleLabel.TextSize = 12
 titleLabel.TextXAlignment = Enum.TextXAlignment.Left
 titleLabel.Parent = header
 
--- Tombol Minimize (-)
 local minBtn = Instance.new("TextButton")
 minBtn.Size = UDim2.new(0, 24, 0, 22)
 minBtn.Position = UDim2.new(1, -58, 0.5, -11)
@@ -340,7 +343,6 @@ local minCorner = Instance.new("UICorner")
 minCorner.CornerRadius = UDim.new(0, 6)
 minCorner.Parent = minBtn
 
--- Tombol Exit / Hentikan Script Total (X)
 local exitBtn = Instance.new("TextButton")
 exitBtn.Size = UDim2.new(0, 24, 0, 22)
 exitBtn.Position = UDim2.new(1, -30, 0.5, -11)
@@ -603,11 +605,12 @@ local pingCorner = Instance.new("UICorner")
 pingCorner.CornerRadius = UDim.new(0, 5)
 pingCorner.Parent = pingBtn
 
+-- Baris tombol bawah: Hitung Stok (kiri) + Cek ID (kanan)
 local scanStockBtn = Instance.new("TextButton")
-scanStockBtn.Size = UDim2.new(1, -20, 0, 26)
+scanStockBtn.Size = UDim2.new(1, -86, 0, 26)
 scanStockBtn.Position = UDim2.new(0, 10, 0, 256)
 scanStockBtn.BackgroundColor3 = Color3.fromRGB(45, 55, 80)
-scanStockBtn.Text = "Hitung Stok Sekarang"
+scanStockBtn.Text = "Hitung Stok"
 scanStockBtn.TextColor3 = Color3.fromRGB(230, 235, 250)
 scanStockBtn.Font = Enum.Font.GothamBold
 scanStockBtn.TextSize = 11
@@ -616,6 +619,20 @@ scanStockBtn.Parent = mainFrame
 local scanStockCorner = Instance.new("UICorner")
 scanStockCorner.CornerRadius = UDim.new(0, 6)
 scanStockCorner.Parent = scanStockBtn
+
+local dumpIdBtn = Instance.new("TextButton")
+dumpIdBtn.Size = UDim2.new(0, 62, 0, 26)
+dumpIdBtn.Position = UDim2.new(1, -72, 0, 256)
+dumpIdBtn.BackgroundColor3 = Color3.fromRGB(55, 65, 95)
+dumpIdBtn.Text = "Cek ID"
+dumpIdBtn.TextColor3 = Color3.fromRGB(186, 230, 253)
+dumpIdBtn.Font = Enum.Font.GothamBold
+dumpIdBtn.TextSize = 10
+dumpIdBtn.Parent = mainFrame
+
+local dumpIdCorner = Instance.new("UICorner")
+dumpIdCorner.CornerRadius = UDim.new(0, 6)
+dumpIdCorner.Parent = dumpIdBtn
 
 local copyrightLabel = Instance.new("TextLabel")
 copyrightLabel.Name = "CopyrightLabel"
@@ -672,7 +689,6 @@ end
 
 _G.AxystoreCleanup = unloadScript
 
--- Konfirmasi 2x ketuk pada tombol X agar tidak kepencet tidak sengaja di layar sentuh
 local exitConfirmPending = false
 exitBtn.MouseButton1Click:Connect(function()
     if not exitConfirmPending then
@@ -888,47 +904,77 @@ local function waitForTradeClose(timeout)
 end
 
 -- ==========================================
--- 7. SMART SCANNER INVENTORY FISH IT (ID + BAHASA INDONESIA + UUID)
+-- 7. DEEP INVENTORY RESOLVER FISH IT (UUID MERGE + CASE-INSENSITIVE + CATALOG)
 -- ==========================================
 local ITEM_ID_REGISTRY = {}
-local REGISTRY_BUILT = false
+local REGISTRY_ENTRY_COUNT = 0
+
+local function addRegistryMapping(rawKey, rawName)
+    if rawKey == nil or type(rawName) ~= "string" or rawName == "" then return end
+    local idStr = tostring(rawKey)
+    if #idStr >= 32 then return end -- Hindari UUID dianggap sebagai ID katalog
+    if not ITEM_ID_REGISTRY[idStr] then
+        REGISTRY_ENTRY_COUNT = REGISTRY_ENTRY_COUNT + 1
+    end
+    ITEM_ID_REGISTRY[idStr] = rawName
+    ITEM_ID_REGISTRY[string.lower(idStr)] = rawName
+end
+
+local function extractNameFromDef(def)
+    if type(def) ~= "table" then return nil end
+    local n = rawget(def, "Name") or rawget(def, "name")
+        or rawget(def, "ItemName") or rawget(def, "itemName")
+        or rawget(def, "DisplayName") or rawget(def, "displayName")
+        or rawget(def, "Title") or rawget(def, "title")
+    if type(n) == "string" and n ~= "" then
+        return n
+    end
+    return nil
+end
+
+local function extractIdFromDef(def)
+    if type(def) ~= "table" then return nil end
+    return rawget(def, "Id") or rawget(def, "id")
+        or rawget(def, "ItemId") or rawget(def, "itemId") or rawget(def, "item_id")
+        or rawget(def, "Key") or rawget(def, "key")
+        or rawget(def, "Slug") or rawget(def, "slug")
+end
 
 local function buildItemIdRegistry()
-    if REGISTRY_BUILT then return end
-    REGISTRY_BUILT = true
-
-    local function registerDef(def)
+    local function registerDef(def, fallbackKey)
         if type(def) ~= "table" then return end
-        local rawName = def.Name or def.ItemName or def.DisplayName or def.Title
-        local rawId = def.Id or def.ItemId or def.Key or def.Slug
-        if type(rawName) == "string" and rawId ~= nil then
-            local idStr = tostring(rawId)
-            if #idStr < 24 then
-                ITEM_ID_REGISTRY[idStr] = rawName
-                ITEM_ID_REGISTRY[string.lower(idStr)] = rawName
+        local rawName = extractNameFromDef(def)
+        local rawId = extractIdFromDef(def)
+        if rawName then
+            if rawId ~= nil then
+                addRegistryMapping(rawId, rawName)
+            end
+            if fallbackKey ~= nil and (type(fallbackKey) == "number" or type(fallbackKey) == "string") then
+                addRegistryMapping(fallbackKey, rawName)
             end
         end
     end
 
+    -- 1. Pindai ModuleScript data/catalog di ReplicatedStorage
     for _, inst in ipairs(ReplicatedStorage:GetDescendants()) do
         if inst:IsA("ModuleScript") then
-            local n = string.lower(inst.Name)
-            if string.find(n, "item") or string.find(n, "fish") or string.find(n, "enchant")
-                or string.find(n, "stone") or string.find(n, "data") or string.find(n, "catalog") then
+            local fullLower = string.lower(inst:GetFullName())
+            if not string.find(fullLower, "client")
+                and not string.find(fullLower, "controller")
+                and not string.find(fullLower, "ui")
+                and not string.find(fullLower, "component")
+                and not string.find(fullLower, "visual")
+                and not string.find(fullLower, "vfx")
+                and not string.find(fullLower, "sfx") then
                 local ok, mod = pcall(require, inst)
                 if ok and type(mod) == "table" then
+                    registerDef(mod, inst.Name)
                     for k, v in pairs(mod) do
                         if type(v) == "table" then
-                            if v.Id == nil and (type(k) == "number" or (type(k) == "string" and #k < 24)) then
-                                local nameVal = v.Name or v.ItemName or v.DisplayName
-                                if type(nameVal) == "string" then
-                                    ITEM_ID_REGISTRY[tostring(k)] = nameVal
-                                    ITEM_ID_REGISTRY[string.lower(tostring(k))] = nameVal
-                                end
-                            end
-                            registerDef(v)
-                            if type(v.Data) == "table" then
-                                registerDef(v.Data)
+                            registerDef(v, k)
+                            local subData = rawget(v, "Data") or rawget(v, "data") or rawget(v, "Info") or rawget(v, "info")
+                            if type(subData) == "table" then
+                                registerDef(subData, k)
                             end
                         end
                     end
@@ -937,11 +983,27 @@ local function buildItemIdRegistry()
         end
     end
 
+    -- 2. Pindai tabel definisi item di memori (getgc) termasuk dictionary { [id] = { Name = ... } }
     if type(getgc) == "function" then
         for _, obj in ipairs(getgc(true)) do
             if type(obj) == "table" then
-                if obj.Id ~= nil and (obj.Name ~= nil or obj.ItemName ~= nil) and obj.UUID == nil and obj.Uuid == nil then
-                    registerDef(obj)
+                local hasUUID = rawget(obj, "UUID") or rawget(obj, "Uuid") or rawget(obj, "uuid") or rawget(obj, "Guid") or rawget(obj, "GUID")
+                if not hasUUID then
+                    registerDef(obj, nil)
+                    for k, v in pairs(obj) do
+                        if type(v) == "table" and not (rawget(v, "UUID") or rawget(v, "Uuid") or rawget(v, "uuid")) then
+                            if type(k) == "number" or (type(k) == "string" and #k < 32) then
+                                local subName = extractNameFromDef(v)
+                                if subName then
+                                    addRegistryMapping(k, subName)
+                                    local subId = extractIdFromDef(v)
+                                    if subId ~= nil then
+                                        addRegistryMapping(subId, subName)
+                                    end
+                                end
+                            end
+                        end
+                    end
                 end
             end
         end
@@ -959,9 +1021,10 @@ local function isValidInstanceUUID(str)
     return false
 end
 
-local function matchesTargetItem(rawCandidate, targetCanonicalName)
+local function matchesSingleCandidate(rawCandidate, targetCanonicalName)
     if rawCandidate == nil then return false end
-    local strVal = tostring(rawCandidate)
+    local strVal = tostring(rawCandidate):gsub("^%s*(.-)%s*$", "%1")
+    if strVal == "" then return false end
 
     local mappedName = ITEM_ID_REGISTRY[strVal] or ITEM_ID_REGISTRY[string.lower(strVal)]
     local checkLower = string.lower(mappedName or strVal)
@@ -974,7 +1037,7 @@ local function matchesTargetItem(rawCandidate, targetCanonicalName)
     local aliases = CONFIG.ITEM_ALIASES[targetCanonicalName]
     if aliases then
         for _, alias in ipairs(aliases) do
-            if checkLower == alias or string.find(checkLower, alias, 1, true) then
+            if checkLower == alias then
                 return true
             end
         end
@@ -983,92 +1046,161 @@ local function matchesTargetItem(rawCandidate, targetCanonicalName)
     return false
 end
 
+local function matchesTargetEntry(entry, targetCanonicalName)
+    if not entry or not entry.candidates then return false end
+    for _, cand in ipairs(entry.candidates) do
+        if matchesSingleCandidate(cand, targetCanonicalName) then
+            return true
+        end
+    end
+    return false
+end
+
 local function collectAllInventoryEntries()
     buildItemIdRegistry()
 
-    local allEntries = {}
-    local seenUUID = {}
+    local entriesByUUID = {}
 
-    local function pushEntry(uuid, itemTable, fallbackNameOrId)
-        if not isValidInstanceUUID(uuid) or seenUUID[uuid] then return end
-        local isLocked = false
-        local resolvedRaw = fallbackNameOrId
-
-        if type(itemTable) == "table" then
-            if itemTable.Favorited == true or itemTable.Locked == true or itemTable.Equipped == true
-                or itemTable.IsFavorited == true or itemTable.IsLocked == true then
-                isLocked = true
-            end
-            resolvedRaw = itemTable.Name
-                or itemTable.ItemName
-                or itemTable.DisplayName
-                or itemTable.Id
-                or itemTable.ItemId
-                or itemTable.Key
-                or resolvedRaw
+    local function ensureEntry(uuid)
+        if not isValidInstanceUUID(uuid) then return nil end
+        local entry = entriesByUUID[uuid]
+        if not entry then
+            entry = {
+                uuid = uuid,
+                candidates = {},
+                seenCand = {},
+                locked = false,
+            }
+            entriesByUUID[uuid] = entry
         end
-
-        seenUUID[uuid] = true
-        table.insert(allEntries, {
-            uuid = uuid,
-            rawId = resolvedRaw,
-            locked = isLocked,
-        })
+        return entry
     end
 
+    local function addCandidate(entry, val)
+        if not entry or val == nil then return end
+        local s = tostring(val)
+        if s == "" or isValidInstanceUUID(s) then return end
+        if not entry.seenCand[s] then
+            entry.seenCand[s] = true
+            table.insert(entry.candidates, val)
+        end
+    end
+
+    local function inspectTableFields(entry, tbl, depth)
+        if type(tbl) ~= "table" or (depth or 0) > 2 then return end
+
+        if rawget(tbl, "Favorited") == true or rawget(tbl, "favorited") == true
+            or rawget(tbl, "Locked") == true or rawget(tbl, "locked") == true
+            or rawget(tbl, "Equipped") == true or rawget(tbl, "equipped") == true
+            or rawget(tbl, "IsFavorited") == true or rawget(tbl, "IsLocked") == true then
+            entry.locked = true
+        end
+
+        local keysToCheck = {
+            "Name", "name", "ItemName", "itemName", "DisplayName", "displayName",
+            "Title", "title", "Id", "id", "ItemId", "itemId", "item_id",
+            "Key", "key", "Slug", "slug", "FishId", "fishId", "StoneId", "stoneId",
+            "EnchantId", "enchantId", "Type", "type"
+        }
+        for _, field in ipairs(keysToCheck) do
+            local v = rawget(tbl, field)
+            if type(v) == "string" or type(v) == "number" then
+                addCandidate(entry, v)
+            end
+        end
+
+        for _, subKey in ipairs({ "Data", "data", "Info", "info", "Meta", "meta", "Item", "item" }) do
+            local sub = rawget(tbl, subKey)
+            if type(sub) == "table" then
+                inspectTableFields(entry, sub, (depth or 0) + 1)
+            elseif type(sub) == "string" or type(sub) == "number" then
+                addCandidate(entry, sub)
+            end
+        end
+    end
+
+    local function mergeEntry(uuid, itemTable, fallbackVal)
+        local entry = ensureEntry(uuid)
+        if not entry then return end
+        if type(itemTable) == "table" then
+            inspectTableFields(entry, itemTable, 0)
+        end
+        if fallbackVal ~= nil and (type(fallbackVal) == "string" or type(fallbackVal) == "number") then
+            addCandidate(entry, fallbackVal)
+        end
+    end
+
+    -- 1. Pindai memori Lua (getgc) & gabungkan semua metadata untuk setiap UUID
     if type(getgc) == "function" then
         for _, obj in ipairs(getgc(true)) do
             if type(obj) == "table" then
                 for k, v in pairs(obj) do
                     if isValidInstanceUUID(k) then
                         if type(v) == "table" then
-                            pushEntry(k, v, nil)
+                            mergeEntry(k, v, nil)
                         elseif type(v) == "string" or type(v) == "number" then
-                            pushEntry(k, nil, v)
+                            mergeEntry(k, nil, v)
+                        else
+                            ensureEntry(k)
                         end
                     end
                 end
 
                 local uid = rawget(obj, "UUID") or rawget(obj, "Uuid") or rawget(obj, "uuid") or rawget(obj, "Guid") or rawget(obj, "GUID")
                 if isValidInstanceUUID(uid) then
-                    pushEntry(uid, obj, nil)
+                    mergeEntry(uid, obj, nil)
                 end
             end
         end
     end
 
+    -- 2. Pindai Instance di LocalPlayer & ReplicatedStorage
     for _, root in ipairs({ LocalPlayer, ReplicatedStorage }) do
         for _, inst in ipairs(root:GetDescendants()) do
             if isValidInstanceUUID(inst.Name) then
-                local attrId = inst:GetAttribute("Id") or inst:GetAttribute("ItemId") or inst:GetAttribute("Name") or inst:GetAttribute("ItemName")
-                if attrId ~= nil then
-                    pushEntry(inst.Name, nil, attrId)
+                local entry = ensureEntry(inst.Name)
+                if entry then
+                    for _, attrKey in ipairs({ "Id", "id", "ItemId", "itemId", "Name", "name", "ItemName", "DisplayName" }) do
+                        local attrVal = inst:GetAttribute(attrKey)
+                        if attrVal ~= nil then
+                            addCandidate(entry, attrVal)
+                        end
+                    end
                 end
             end
         end
     end
 
+    -- 3. Pindai slot UI di PlayerGui (ambil SEMUA TextLabel di dalam slot UUID)
     local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
     if playerGui then
         for _, guiObj in ipairs(playerGui:GetDescendants()) do
             if (not screenGui or not guiObj:IsDescendantOf(screenGui)) and isValidInstanceUUID(guiObj.Name) then
-                local attrName = guiObj:GetAttribute("ItemName") or guiObj:GetAttribute("Name") or guiObj:GetAttribute("Id")
-                if attrName == nil then
-                    for _, child in ipairs(guiObj:GetDescendants()) do
-                        if child:IsA("TextLabel") and child.Text ~= "" and not string.match(child.Text, "^[xX%d%s%.%,]+$") then
-                            attrName = child.Text
-                            break
+                local entry = ensureEntry(guiObj.Name)
+                if entry then
+                    for _, attrKey in ipairs({ "ItemName", "Name", "DisplayName", "Id", "ItemId" }) do
+                        local attrVal = guiObj:GetAttribute(attrKey)
+                        if attrVal ~= nil then
+                            addCandidate(entry, attrVal)
                         end
                     end
-                end
-                if attrName ~= nil then
-                    pushEntry(guiObj.Name, nil, attrName)
+                    for _, child in ipairs(guiObj:GetDescendants()) do
+                        if child:IsA("TextLabel") and child.Text ~= "" then
+                            addCandidate(entry, child.Text)
+                        end
+                    end
                 end
             end
         end
     end
 
+    local allEntries = {}
+    for _, entry in pairs(entriesByUUID) do
+        table.insert(allEntries, entry)
+    end
+
     STATE.totalScannedItems = #allEntries
+    STATE.lastEntries = allEntries
     refreshStats()
     return allEntries
 end
@@ -1078,7 +1210,7 @@ local function collectAvailableUUIDs(targetItemName, quantityNeeded)
     local uuids = {}
 
     for _, entry in ipairs(allEntries) do
-        if not entry.locked and matchesTargetItem(entry.rawId, targetItemName) then
+        if not entry.locked and matchesTargetEntry(entry, targetItemName) then
             table.insert(uuids, entry.uuid)
             if quantityNeeded and #uuids >= quantityNeeded then
                 return uuids
@@ -1099,9 +1231,9 @@ local function refreshStockMonitor()
 
     for _, entry in ipairs(allEntries) do
         if not entry.locked then
-            if matchesTargetItem(entry.rawId, "Evolved Enchant Stone") then
+            if matchesTargetEntry(entry, "Evolved Enchant Stone") then
                 evoCount = evoCount + 1
-            elseif matchesTargetItem(entry.rawId, "Blob Shark") then
+            elseif matchesTargetEntry(entry, "Blob Shark") then
                 sharkCount = sharkCount + 1
             end
         end
@@ -1155,11 +1287,71 @@ scanStockBtn.MouseButton1Click:Connect(function()
     task.spawn(function()
         refreshStockMonitor()
         if not STATE.destroyed and scanStockBtn and scanStockBtn.Parent then
-            scanStockBtn.Text = string.format("Terbaca %d Item!", STATE.totalScannedItems)
+            scanStockBtn.Text = string.format("Terbaca %d ID!", STATE.totalScannedItems)
+            if STATE.evoStock == 0 and STATE.blobSharkStock == 0 and STATE.totalScannedItems > 0 then
+                updateStatus("0 cocok! Buka Tas/Barang 1x lalu klik Hitung Stok.", Color3.fromRGB(255, 205, 110))
+            end
         end
         task.wait(2)
         if not STATE.destroyed and scanStockBtn and scanStockBtn.Parent then
-            scanStockBtn.Text = "Hitung Stok Sekarang"
+            scanStockBtn.Text = "Hitung Stok"
+        end
+    end)
+end)
+
+-- Tombol Diagnostik: menampilkan & menyalin sampel ID item terbanyak ke clipboard
+dumpIdBtn.MouseButton1Click:Connect(function()
+    dumpIdBtn.Text = "..."
+    task.spawn(function()
+        local entries = collectAllInventoryEntries()
+        local freq = {}
+        local withDataCount = 0
+
+        for _, entry in ipairs(entries) do
+            if #entry.candidates > 0 then
+                withDataCount = withDataCount + 1
+                for _, cand in ipairs(entry.candidates) do
+                    local key = tostring(cand)
+                    local mapped = ITEM_ID_REGISTRY[key] or ITEM_ID_REGISTRY[string.lower(key)]
+                    local label = mapped and (key .. " (" .. mapped .. ")") or key
+                    freq[label] = (freq[label] or 0) + 1
+                end
+            end
+        end
+
+        local sorted = {}
+        for k, count in pairs(freq) do
+            table.insert(sorted, { label = k, count = count })
+        end
+        table.sort(sorted, function(a, b) return a.count > b.count end)
+
+        local lines = {
+            string.format("=== AXYSTORE INVENTORY DIAGNOSTIC (%s) ===", LocalPlayer.Name),
+            string.format("Total UUID: %d | Punya Metadata: %d | Katalog: %d", #entries, withDataCount, REGISTRY_ENTRY_COUNT)
+        }
+        for i = 1, math.min(15, #sorted) do
+            table.insert(lines, string.format("%d. %s = %dx", i, sorted[i].label, sorted[i].count))
+        end
+
+        local report = table.concat(lines, "\n")
+        print(report)
+
+        local clipFn = setclipboard or toclipboard or (syn and syn.write_clipboard)
+        if type(clipFn) == "function" then
+            pcall(clipFn, report)
+        end
+
+        if not STATE.destroyed then
+            if #sorted > 0 then
+                updateStatus(string.format("Top ID: %s (%dx) - disalin!", sorted[1].label, sorted[1].count), Color3.fromRGB(125, 211, 252))
+            else
+                updateStatus(string.format("%d UUID tanpa label. Buka Tas/Barang 1x!", #entries), Color3.fromRGB(255, 195, 110))
+            end
+            dumpIdBtn.Text = "OK"
+            task.wait(2)
+            if not STATE.destroyed and dumpIdBtn and dumpIdBtn.Parent then
+                dumpIdBtn.Text = "Cek ID"
+            end
         end
     end)
 end)
