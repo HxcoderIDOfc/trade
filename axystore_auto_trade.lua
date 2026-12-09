@@ -1,6 +1,6 @@
 --[[
   © 2026 axystore - All Rights Reserved
-  AXYSTORE SAFE v2.5 (STEALTH ANTI-DETECT + NO-TELEPORT + EXIT UNLOAD)
+  AXYSTORE SAFE v2.6 (ZERO-DETECT: NO getgc • NO require • NO TP)
   Executor : Delta Executor (Android / Redfinger)
   Protocol : sleitnick_net@0.2.0
 ]]
@@ -15,12 +15,11 @@ end
 
 local Players = game:GetService("Players")
 local HttpService = game:GetService("HttpService")
-local VirtualUser = game:GetService("VirtualUser")
 local TeleportService = game:GetService("TeleportService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local GuiService = game:GetService("GuiService")
 local UserInputService = game:GetService("UserInputService")
-local CoreGui = game:GetService("CoreGui")
+local Workspace = game:GetService("Workspace")
 
 local LocalPlayer = Players.LocalPlayer
 
@@ -34,7 +33,6 @@ local CONFIG = {
     API_KEY = "AXYSTORE_SECRET_KEY_2026",
 
     LOGO_ASSET_ID = "rbxthumb://type=Asset&id=76664506737863&w=150&h=150",
-    LOGO_IMAGE_URL = "",
 
     POLL_INTERVAL = 8,
     MAX_SLOTS_PER_TRADE = 20,
@@ -152,13 +150,13 @@ local STATE = {
     enabled = true,
     destroyed = false,
     isProcessing = false,
-    isScanning = false,
     completedOrders = 0,
     totalItemsSent = 0,
     totalScannedItems = 0,
     evoStock = 0,
     blobSharkStock = 0,
     lastLowStockAlertTime = 0,
+    networkCache = {},
     playerSpawnTimes = {},
     orderRetryTimers = {},
     connections = {},
@@ -190,16 +188,9 @@ addConn(Players.PlayerRemoving:Connect(function(plr)
 end))
 
 -- ==========================================
--- 2. HTTP REQUEST WRAPPER & LOADER LOGO
+-- 2. HTTP REQUEST WRAPPER
 -- ==========================================
 local httpRequest = request or http_request or (syn and syn.request)
-
-local function resolveLogoImage()
-    if CONFIG.LOGO_ASSET_ID and CONFIG.LOGO_ASSET_ID ~= "" then
-        return CONFIG.LOGO_ASSET_ID
-    end
-    return ""
-end
 
 local function apiCall(endpoint, method, bodyTable)
     if STATE.destroyed or not httpRequest or CONFIG.SERVER_URL == "" then
@@ -230,10 +221,9 @@ local function apiCall(endpoint, method, bodyTable)
 end
 
 -- ==========================================
--- 3. PEMBUATAN FLOATING GUI + MINIMIZE + EXIT
+-- 3. PEMBUATAN FLOATING GUI (PROTECTED gethui)
 -- ==========================================
 local guiParent = (type(gethui) == "function" and gethui())
-    or CoreGui
     or LocalPlayer:WaitForChild("PlayerGui")
 
 local oldGui = guiParent:FindFirstChild("AxystoreControlPanel")
@@ -309,6 +299,7 @@ headerLogo.Position = UDim2.new(0, 8, 0.5, -11)
 headerLogo.BackgroundColor3 = Color3.fromRGB(30, 36, 54)
 headerLogo.BorderSizePixel = 0
 headerLogo.ScaleType = Enum.ScaleType.Crop
+headerLogo.Image = CONFIG.LOGO_ASSET_ID
 headerLogo.Parent = header
 
 local headerLogoCorner = Instance.new("UICorner")
@@ -319,7 +310,7 @@ local titleLabel = Instance.new("TextLabel")
 titleLabel.Size = UDim2.new(1, -100, 1, 0)
 titleLabel.Position = UDim2.new(0, 36, 0, 0)
 titleLabel.BackgroundTransparency = 1
-titleLabel.Text = "AXYSTORE SAFE"
+titleLabel.Text = "AXYSTORE SAFE v2.6"
 titleLabel.TextColor3 = Color3.fromRGB(240, 244, 255)
 titleLabel.Font = Enum.Font.GothamBold
 titleLabel.TextSize = 12
@@ -361,6 +352,7 @@ miniLogoBtn.Position = UDim2.new(0.03, 0, 0.14, 0)
 miniLogoBtn.BackgroundColor3 = Color3.fromRGB(16, 20, 32)
 miniLogoBtn.BorderSizePixel = 0
 miniLogoBtn.ScaleType = Enum.ScaleType.Crop
+miniLogoBtn.Image = CONFIG.LOGO_ASSET_ID
 miniLogoBtn.Visible = false
 miniLogoBtn.Parent = screenGui
 
@@ -372,24 +364,6 @@ local miniLogoStroke = Instance.new("UIStroke")
 miniLogoStroke.Color = Color3.fromRGB(56, 189, 248)
 miniLogoStroke.Thickness = 2.2
 miniLogoStroke.Parent = miniLogoBtn
-
-local miniFallbackText = Instance.new("TextLabel")
-miniFallbackText.Size = UDim2.new(1, 0, 1, 0)
-miniFallbackText.BackgroundTransparency = 1
-miniFallbackText.Text = "AXY"
-miniFallbackText.TextColor3 = Color3.fromRGB(125, 211, 252)
-miniFallbackText.Font = Enum.Font.GothamBlack
-miniFallbackText.TextSize = 15
-miniFallbackText.Parent = miniLogoBtn
-
-task.spawn(function()
-    local resolved = resolveLogoImage()
-    if resolved ~= "" and not STATE.destroyed then
-        miniLogoBtn.Image = resolved
-        headerLogo.Image = resolved
-        miniFallbackText.Visible = false
-    end
-end)
 
 makeDraggable(header, mainFrame)
 
@@ -442,7 +416,7 @@ local toggleBtn = Instance.new("TextButton")
 toggleBtn.Size = UDim2.new(1, -20, 0, 30)
 toggleBtn.Position = UDim2.new(0, 10, 0, 40)
 toggleBtn.BackgroundColor3 = Color3.fromRGB(16, 185, 129)
-toggleBtn.Text = "AUTO-TRADE: AKTIF (STEALTH)"
+toggleBtn.Text = "AUTO-TRADE: AKTIF (AMAN)"
 toggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 toggleBtn.Font = Enum.Font.GothamBold
 toggleBtn.TextSize = 12
@@ -472,10 +446,10 @@ local stockLabel = Instance.new("TextLabel")
 stockLabel.Size = UDim2.new(1, -12, 1, 0)
 stockLabel.Position = UDim2.new(0, 6, 0, 0)
 stockLabel.BackgroundTransparency = 1
-stockLabel.Text = "Stok: Klik [Hitung Stok] untuk cek"
+stockLabel.Text = "Stok: Buka Tas 1x lalu klik [Hitung Stok]"
 stockLabel.TextColor3 = Color3.fromRGB(125, 211, 252)
 stockLabel.Font = Enum.Font.GothamBold
-stockLabel.TextSize = 11
+stockLabel.TextSize = 10
 stockLabel.TextXAlignment = Enum.TextXAlignment.Left
 stockLabel.Parent = stockBox
 
@@ -620,7 +594,7 @@ local dumpIdBtn = Instance.new("TextButton")
 dumpIdBtn.Size = UDim2.new(0, 62, 0, 26)
 dumpIdBtn.Position = UDim2.new(1, -72, 0, 256)
 dumpIdBtn.BackgroundColor3 = Color3.fromRGB(55, 65, 95)
-dumpIdBtn.Text = "Cek ID"
+dumpIdBtn.Text = "Cek UI"
 dumpIdBtn.TextColor3 = Color3.fromRGB(186, 230, 253)
 dumpIdBtn.Font = Enum.Font.GothamBold
 dumpIdBtn.TextSize = 10
@@ -709,7 +683,7 @@ toggleBtn.MouseButton1Click:Connect(function()
     STATE.enabled = not STATE.enabled
     if STATE.enabled then
         toggleBtn.BackgroundColor3 = Color3.fromRGB(16, 185, 129)
-        toggleBtn.Text = "AUTO-TRADE: AKTIF (STEALTH)"
+        toggleBtn.Text = "AUTO-TRADE: AKTIF (AMAN)"
         miniLogoStroke.Color = Color3.fromRGB(56, 189, 248)
         updateStatus("Standby menunggu order...", Color3.fromRGB(148, 226, 213))
     else
@@ -766,7 +740,7 @@ pingBtn.MouseButton1Click:Connect(function()
 end)
 
 -- ==========================================
--- 5. HELPER JEDA ACAK, REMOTE & ANTI-AFK
+-- 5. HELPER JEDA ACAK, REMOTE & SAFE ANTI-AFK
 -- ==========================================
 local function randomDelay(minSec, maxSec)
     local duration = minSec + (math.random() * (maxSec - minSec))
@@ -798,20 +772,28 @@ local function invokeNet(remoteName, ...)
     end)
 end
 
+local function performSafeAntiAFK()
+    if STATE.destroyed then return end
+    pcall(function()
+        local cam = Workspace.CurrentCamera
+        if cam then
+            local orig = cam.CFrame
+            cam.CFrame = orig * CFrame.Angles(0, math.rad(0.05), 0)
+            task.wait(0.05)
+            cam.CFrame = orig
+        end
+    end)
+end
+
 local function initAntiAFK()
     addConn(LocalPlayer.Idled:Connect(function()
-        if STATE.destroyed then return end
-        VirtualUser:CaptureController()
-        VirtualUser:ClickButton2(Vector2.new())
+        performSafeAntiAFK()
     end))
 
     task.spawn(function()
-        while not STATE.destroyed and task.wait(math.random(480, 660)) do
+        while not STATE.destroyed and task.wait(math.random(540, 720)) do
             if STATE.destroyed then break end
-            pcall(function()
-                VirtualUser:CaptureController()
-                VirtualUser:ClickButton2(Vector2.new())
-            end)
+            performSafeAntiAFK()
         end
     end)
 end
@@ -900,50 +882,8 @@ local function waitForTradeClose(timeout)
 end
 
 -- ==========================================
--- 7. STEALTH INVENTORY RESOLVER (TANPA MODULE CALL & TANPA METATABLE TRAP)
+-- 7. PASSIVE NETWORK LISTENER + PURE UI SCANNER (100% ANTI-KICK)
 -- ==========================================
-local ITEM_ID_REGISTRY = {}
-local REGISTRY_ENTRY_COUNT = 0
-
-local function isPlainTable(tbl)
-    if type(tbl) ~= "table" then return false end
-    if type(getrawmetatable) == "function" then
-        return getrawmetatable(tbl) == nil
-    end
-    return getmetatable(tbl) == nil
-end
-
-local function addRegistryMapping(rawKey, rawName)
-    if rawKey == nil or type(rawName) ~= "string" or rawName == "" then return end
-    local idStr = tostring(rawKey)
-    if #idStr >= 32 then return end
-    if not ITEM_ID_REGISTRY[idStr] then
-        REGISTRY_ENTRY_COUNT = REGISTRY_ENTRY_COUNT + 1
-    end
-    ITEM_ID_REGISTRY[idStr] = rawName
-    ITEM_ID_REGISTRY[string.lower(idStr)] = rawName
-end
-
-local function extractNameFromPlainTable(def)
-    if not isPlainTable(def) then return nil end
-    local n = rawget(def, "Name") or rawget(def, "name")
-        or rawget(def, "ItemName") or rawget(def, "itemName")
-        or rawget(def, "DisplayName") or rawget(def, "displayName")
-        or rawget(def, "Title") or rawget(def, "title")
-    if type(n) == "string" and n ~= "" then
-        return n
-    end
-    return nil
-end
-
-local function extractIdFromPlainTable(def)
-    if not isPlainTable(def) then return nil end
-    return rawget(def, "Id") or rawget(def, "id")
-        or rawget(def, "ItemId") or rawget(def, "itemId") or rawget(def, "item_id")
-        or rawget(def, "Key") or rawget(def, "key")
-        or rawget(def, "Slug") or rawget(def, "slug")
-end
-
 local function isValidInstanceUUID(str)
     if type(str) ~= "string" then return false end
     if string.match(str, "^%x+%-%x+%-%x+%-%x+%-%x+$") then
@@ -960,8 +900,7 @@ local function matchesSingleCandidate(rawCandidate, targetCanonicalName)
     local strVal = tostring(rawCandidate):gsub("^%s*(.-)%s*$", "%1")
     if strVal == "" then return false end
 
-    local mappedName = ITEM_ID_REGISTRY[strVal] or ITEM_ID_REGISTRY[string.lower(strVal)]
-    local checkLower = string.lower(mappedName or strVal)
+    local checkLower = string.lower(strVal)
     local targetLower = string.lower(targetCanonicalName)
 
     if checkLower == targetLower then
@@ -990,10 +929,69 @@ local function matchesTargetEntry(entry, targetCanonicalName)
     return false
 end
 
-local function collectAllInventoryEntries()
-    if STATE.isScanning then return {} end
-    STATE.isScanning = true
+local function extractPacketItems(tbl, depth)
+    if type(tbl) ~= "table" or (depth or 0) > 4 then return end
 
+    local uid = tbl.UUID or tbl.Uuid or tbl.uuid or tbl.Guid or tbl.GUID
+    if isValidInstanceUUID(uid) then
+        local cands = {}
+        for _, field in ipairs({ "Name", "name", "ItemName", "itemName", "DisplayName", "displayName", "Id", "id", "ItemId", "itemId" }) do
+            local v = tbl[field]
+            if type(v) == "string" or type(v) == "number" then
+                table.insert(cands, v)
+            end
+        end
+        if #cands > 0 then
+            STATE.networkCache[uid] = {
+                uuid = uid,
+                candidates = cands,
+                locked = (tbl.Favorited == true or tbl.favorited == true or tbl.Locked == true or tbl.locked == true or tbl.Equipped == true)
+            }
+        end
+    end
+
+    for k, v in pairs(tbl) do
+        if isValidInstanceUUID(k) and type(v) == "table" then
+            local cands = {}
+            for _, field in ipairs({ "Name", "name", "ItemName", "itemName", "DisplayName", "displayName", "Id", "id", "ItemId", "itemId" }) do
+                local val = v[field]
+                if type(val) == "string" or type(val) == "number" then
+                    table.insert(cands, val)
+                end
+            end
+            if #cands > 0 then
+                STATE.networkCache[k] = {
+                    uuid = k,
+                    candidates = cands,
+                    locked = (v.Favorited == true or v.favorited == true or v.Locked == true or v.locked == true or v.Equipped == true)
+                }
+            end
+        elseif type(v) == "table" then
+            extractPacketItems(v, (depth or 0) + 1)
+        end
+    end
+end
+
+local function initPassiveNetworkListener()
+    local netFolder = getNetFolder()
+    if not netFolder then return end
+
+    for _, child in ipairs(netFolder:GetChildren()) do
+        if child:IsA("RemoteEvent") then
+            addConn(child.OnClientEvent:Connect(function(...)
+                if STATE.destroyed then return end
+                local args = { ... }
+                for _, arg in ipairs(args) do
+                    if type(arg) == "table" then
+                        extractPacketItems(arg, 0)
+                    end
+                end
+            end))
+        end
+    end
+end
+
+local function collectAllInventoryEntries()
     local entriesByUUID = {}
 
     local function ensureEntry(uuid)
@@ -1021,114 +1019,42 @@ local function collectAllInventoryEntries()
         end
     end
 
-    local function inspectPlainFields(entry, tbl, depth)
-        if not isPlainTable(tbl) or (depth or 0) > 2 then return end
-
-        if rawget(tbl, "Favorited") == true or rawget(tbl, "favorited") == true
-            or rawget(tbl, "Locked") == true or rawget(tbl, "locked") == true
-            or rawget(tbl, "Equipped") == true or rawget(tbl, "equipped") == true
-            or rawget(tbl, "IsFavorited") == true or rawget(tbl, "IsLocked") == true then
-            entry.locked = true
-        end
-
-        local keysToCheck = {
-            "Name", "name", "ItemName", "itemName", "DisplayName", "displayName",
-            "Title", "title", "Id", "id", "ItemId", "itemId", "item_id",
-            "Key", "key", "Slug", "slug", "FishId", "fishId", "StoneId", "stoneId",
-            "EnchantId", "enchantId", "Type", "type"
-        }
-        for _, field in ipairs(keysToCheck) do
-            local v = rawget(tbl, field)
-            if type(v) == "string" or type(v) == "number" then
-                addCandidate(entry, v)
-            end
-        end
-
-        for _, subKey in ipairs({ "Data", "data", "Info", "info", "Meta", "meta", "Item", "item" }) do
-            local sub = rawget(tbl, subKey)
-            if isPlainTable(sub) then
-                inspectPlainFields(entry, sub, (depth or 0) + 1)
-            elseif type(sub) == "string" or type(sub) == "number" then
-                addCandidate(entry, sub)
+    -- 1. Ambil dari cache paket jaringan pasif
+    for uid, cached in pairs(STATE.networkCache) do
+        local entry = ensureEntry(uid)
+        if entry then
+            if cached.locked then entry.locked = true end
+            for _, cand in ipairs(cached.candidates) do
+                addCandidate(entry, cand)
             end
         end
     end
 
-    local function mergeEntry(uuid, itemTable, fallbackVal)
-        local entry = ensureEntry(uuid)
-        if not entry then return end
-        if isPlainTable(itemTable) then
-            inspectPlainFields(entry, itemTable, 0)
-        end
-        if fallbackVal ~= nil and (type(fallbackVal) == "string" or type(fallbackVal) == "number") then
-            addCandidate(entry, fallbackVal)
-        end
-    end
-
-    -- 1. Pindai HANYA plain Lua tables di memori (lewati semua tabel bermetatable)
-    if type(getgc) == "function" then
-        local gcObjects = getgc(true)
-        for i = 1, #gcObjects do
-            local obj = gcObjects[i]
-            if isPlainTable(obj) then
-                local uid = rawget(obj, "UUID") or rawget(obj, "Uuid") or rawget(obj, "uuid") or rawget(obj, "Guid") or rawget(obj, "GUID")
-                if isValidInstanceUUID(uid) then
-                    mergeEntry(uid, obj, nil)
-                else
-                    local defName = extractNameFromPlainTable(obj)
-                    local defId = extractIdFromPlainTable(obj)
-                    if defName and defId ~= nil then
-                        addRegistryMapping(defId, defName)
-                    end
-
-                    for k, v in next, obj do
-                        if isValidInstanceUUID(k) then
-                            if isPlainTable(v) then
-                                mergeEntry(k, v, nil)
-                            elseif type(v) == "string" or type(v) == "number" then
-                                mergeEntry(k, nil, v)
-                            else
-                                ensureEntry(k)
-                            end
-                        elseif (type(k) == "number" or (type(k) == "string" and #k < 32)) and isPlainTable(v) then
-                            local subUid = rawget(v, "UUID") or rawget(v, "Uuid") or rawget(v, "uuid")
-                            if not isValidInstanceUUID(subUid) then
-                                local subName = extractNameFromPlainTable(v)
-                                if subName then
-                                    addRegistryMapping(k, subName)
-                                    local subId = extractIdFromPlainTable(v)
-                                    if subId ~= nil then
-                                        addRegistryMapping(subId, subName)
-                                    end
-                                end
-                            end
-                        end
-                    end
-                end
-            end
-
-            if i % 2500 == 0 then
-                task.wait()
-            end
-        end
-    end
-
-    -- 2. Pindai slot UI di PlayerGui
+    -- 2. Pindai slot UI di LocalPlayer.PlayerGui (100% aman, murni API UI Roblox)
     local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
     if playerGui then
         for _, guiObj in ipairs(playerGui:GetDescendants()) do
-            if (not screenGui or not guiObj:IsDescendantOf(screenGui)) and isValidInstanceUUID(guiObj.Name) then
-                local entry = ensureEntry(guiObj.Name)
-                if entry then
-                    for _, attrKey in ipairs({ "ItemName", "Name", "DisplayName", "Id", "ItemId" }) do
-                        local attrVal = guiObj:GetAttribute(attrKey)
-                        if attrVal ~= nil then
-                            addCandidate(entry, attrVal)
+            if not screenGui or not guiObj:IsDescendantOf(screenGui) then
+                local attrUUID = guiObj:GetAttribute("UUID") or guiObj:GetAttribute("Uuid") or guiObj:GetAttribute("uuid")
+                local resolvedUUID = isValidInstanceUUID(guiObj.Name) and guiObj.Name
+                    or (isValidInstanceUUID(attrUUID) and attrUUID or nil)
+
+                if resolvedUUID then
+                    local entry = ensureEntry(resolvedUUID)
+                    if entry then
+                        if guiObj:GetAttribute("Favorited") == true or guiObj:GetAttribute("Locked") == true or guiObj:GetAttribute("Equipped") == true then
+                            entry.locked = true
                         end
-                    end
-                    for _, child in ipairs(guiObj:GetDescendants()) do
-                        if child:IsA("TextLabel") and child.Text ~= "" then
-                            addCandidate(entry, child.Text)
+                        for _, attrKey in ipairs({ "ItemName", "Name", "DisplayName", "Id", "ItemId", "Title" }) do
+                            local attrVal = guiObj:GetAttribute(attrKey)
+                            if attrVal ~= nil then
+                                addCandidate(entry, attrVal)
+                            end
+                        end
+                        for _, child in ipairs(guiObj:GetDescendants()) do
+                            if child:IsA("TextLabel") and child.Text ~= "" then
+                                addCandidate(entry, child.Text)
+                            end
                         end
                     end
                 end
@@ -1142,7 +1068,6 @@ local function collectAllInventoryEntries()
     end
 
     STATE.totalScannedItems = #allEntries
-    STATE.isScanning = false
     refreshStats()
     return allEntries
 end
@@ -1164,7 +1089,7 @@ local function collectAvailableUUIDs(targetItemName, quantityNeeded)
 end
 
 local function refreshStockMonitor()
-    if STATE.destroyed or STATE.isScanning then return end
+    if STATE.destroyed then return end
     local allEntries = collectAllInventoryEntries()
     if STATE.destroyed or not stockLabel or not stockLabel.Parent then return end
 
@@ -1225,14 +1150,13 @@ local function refreshStockMonitor()
 end
 
 scanStockBtn.MouseButton1Click:Connect(function()
-    if STATE.isScanning then return end
     scanStockBtn.Text = "Menghitung..."
     task.spawn(function()
         refreshStockMonitor()
         if not STATE.destroyed and scanStockBtn and scanStockBtn.Parent then
             scanStockBtn.Text = string.format("Terbaca %d ID!", STATE.totalScannedItems)
-            if STATE.evoStock == 0 and STATE.blobSharkStock == 0 and STATE.totalScannedItems > 0 then
-                updateStatus("0 cocok! Buka Tas/Barang 1x lalu klik Hitung Stok.", Color3.fromRGB(255, 205, 110))
+            if STATE.totalScannedItems == 0 then
+                updateStatus("0 slot UI! Buka Tas/Backpack 1x lalu klik Hitung Stok.", Color3.fromRGB(255, 205, 110))
             end
         end
         task.wait(2)
@@ -1243,22 +1167,15 @@ scanStockBtn.MouseButton1Click:Connect(function()
 end)
 
 dumpIdBtn.MouseButton1Click:Connect(function()
-    if STATE.isScanning then return end
     dumpIdBtn.Text = "..."
     task.spawn(function()
         local entries = collectAllInventoryEntries()
         local freq = {}
-        local withDataCount = 0
 
         for _, entry in ipairs(entries) do
-            if #entry.candidates > 0 then
-                withDataCount = withDataCount + 1
-                for _, cand in ipairs(entry.candidates) do
-                    local key = tostring(cand)
-                    local mapped = ITEM_ID_REGISTRY[key] or ITEM_ID_REGISTRY[string.lower(key)]
-                    local label = mapped and (key .. " (" .. mapped .. ")") or key
-                    freq[label] = (freq[label] or 0) + 1
-                end
+            for _, cand in ipairs(entry.candidates) do
+                local key = tostring(cand)
+                freq[key] = (freq[key] or 0) + 1
             end
         end
 
@@ -1269,8 +1186,8 @@ dumpIdBtn.MouseButton1Click:Connect(function()
         table.sort(sorted, function(a, b) return a.count > b.count end)
 
         local lines = {
-            string.format("=== AXYSTORE INVENTORY DIAGNOSTIC (%s) ===", LocalPlayer.Name),
-            string.format("Total UUID: %d | Punya Metadata: %d | Katalog: %d", #entries, withDataCount, REGISTRY_ENTRY_COUNT)
+            string.format("=== AXYSTORE UI DIAGNOSTIC (%s) ===", LocalPlayer.Name),
+            string.format("Total UUID Terbaca: %d", #entries)
         }
         for i = 1, math.min(15, #sorted) do
             table.insert(lines, string.format("%d. %s = %dx", i, sorted[i].label, sorted[i].count))
@@ -1286,14 +1203,14 @@ dumpIdBtn.MouseButton1Click:Connect(function()
 
         if not STATE.destroyed then
             if #sorted > 0 then
-                updateStatus(string.format("Top ID: %s (%dx) - disalin!", sorted[1].label, sorted[1].count), Color3.fromRGB(125, 211, 252))
+                updateStatus(string.format("Top UI: %s (%dx) - disalin!", sorted[1].label, sorted[1].count), Color3.fromRGB(125, 211, 252))
             else
-                updateStatus(string.format("%d UUID tanpa label. Buka Tas/Barang 1x!", #entries), Color3.fromRGB(255, 195, 110))
+                updateStatus("0 UI terbaca. Buka Tas/Backpack 1x lalu coba lagi!", Color3.fromRGB(255, 195, 110))
             end
             dumpIdBtn.Text = "OK"
             task.wait(2)
             if not STATE.destroyed and dumpIdBtn and dumpIdBtn.Parent then
-                dumpIdBtn.Text = "Cek ID"
+                dumpIdBtn.Text = "Cek UI"
             end
         end
     end)
@@ -1484,11 +1401,11 @@ local function processOrder(order)
 
     local allUUIDs = collectAvailableUUIDs(itemSpec.name, totalAmount)
     if #allUUIDs < totalAmount then
-        updateStatus(string.format("STOK KURANG! %s (%d/%d)", itemSpec.name, #allUUIDs, totalAmount), Color3.fromRGB(255, 110, 110))
+        updateStatus(string.format("STOK KURANG! %s (%d/%d) - Buka Tas 1x!", itemSpec.name, #allUUIDs, totalAmount), Color3.fromRGB(255, 110, 110))
         apiCall("/api/orders/alert", "POST", {
             order_id = order.order_id,
             status = "out_of_stock",
-            message = string.format("Stok %s di %s kurang (butuh %d, ada %d)", itemSpec.name, LocalPlayer.Name, totalAmount, #allUUIDs)
+            message = string.format("Stok %s di %s kurang (butuh %d, terbaca %d)", itemSpec.name, LocalPlayer.Name, totalAmount, #allUUIDs)
         })
         STATE.isProcessing = false
         return
@@ -1560,8 +1477,9 @@ local function processOrder(order)
 end
 
 -- ==========================================
--- 9. MAIN LOOP (ORDER POLLING TANPA SCAN BACKGROUND BERAT)
+-- 9. MAIN LOOP
 -- ==========================================
+initPassiveNetworkListener()
 initAntiAFK()
 initAutoReconnect()
 
