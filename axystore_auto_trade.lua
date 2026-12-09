@@ -1,6 +1,6 @@
 --[[
   © 2026 axystore - All Rights Reserved
-  AXYSTORE NO-TP v2.4 (NO-TELEPORT + EXIT UNLOAD + DEEP INVENTORY RESOLVER)
+  AXYSTORE SAFE v2.5 (STEALTH ANTI-DETECT + NO-TELEPORT + EXIT UNLOAD)
   Executor : Delta Executor (Android / Redfinger)
   Protocol : sleitnick_net@0.2.0
 ]]
@@ -47,7 +47,6 @@ local CONFIG = {
     AUTO_RECONNECT = true,
 
     STOCK_WARNING_THRESHOLD = 100,
-    STOCK_SCAN_INTERVAL = 45,
     STOCK_ALERT_COOLDOWN = 1800,
 
     NET_PACKAGE = "sleitnick_net@0.2.0",
@@ -71,8 +70,6 @@ local CONFIG = {
         ["token_plaza"]           = { category = "Currency",       name = "Token Plaza" },
     },
 
-    -- Alias exact-match (mencegah "Enchant Stone" memakan "Evolved Enchant Stone"
-    -- dan mencegah "Blob" memakan "Blob Shark" atau "Ikan Pelangi Blobby")
     ITEM_ALIASES = {
         ["Enchant Stone"] = {
             "enchant stone", "enchant_stone", "enchantstone",
@@ -155,13 +152,13 @@ local STATE = {
     enabled = true,
     destroyed = false,
     isProcessing = false,
+    isScanning = false,
     completedOrders = 0,
     totalItemsSent = 0,
     totalScannedItems = 0,
     evoStock = 0,
     blobSharkStock = 0,
     lastLowStockAlertTime = 0,
-    lastEntries = {},
     playerSpawnTimes = {},
     orderRetryTimers = {},
     connections = {},
@@ -322,7 +319,7 @@ local titleLabel = Instance.new("TextLabel")
 titleLabel.Size = UDim2.new(1, -100, 1, 0)
 titleLabel.Position = UDim2.new(0, 36, 0, 0)
 titleLabel.BackgroundTransparency = 1
-titleLabel.Text = "AXYSTORE NO-TP"
+titleLabel.Text = "AXYSTORE SAFE"
 titleLabel.TextColor3 = Color3.fromRGB(240, 244, 255)
 titleLabel.Font = Enum.Font.GothamBold
 titleLabel.TextSize = 12
@@ -445,7 +442,7 @@ local toggleBtn = Instance.new("TextButton")
 toggleBtn.Size = UDim2.new(1, -20, 0, 30)
 toggleBtn.Position = UDim2.new(0, 10, 0, 40)
 toggleBtn.BackgroundColor3 = Color3.fromRGB(16, 185, 129)
-toggleBtn.Text = "AUTO-TRADE: AKTIF (NO-TP)"
+toggleBtn.Text = "AUTO-TRADE: AKTIF (STEALTH)"
 toggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 toggleBtn.Font = Enum.Font.GothamBold
 toggleBtn.TextSize = 12
@@ -475,7 +472,7 @@ local stockLabel = Instance.new("TextLabel")
 stockLabel.Size = UDim2.new(1, -12, 1, 0)
 stockLabel.Position = UDim2.new(0, 6, 0, 0)
 stockLabel.BackgroundTransparency = 1
-stockLabel.Text = "Stok: Menghitung Evo & Blob Shark..."
+stockLabel.Text = "Stok: Klik [Hitung Stok] untuk cek"
 stockLabel.TextColor3 = Color3.fromRGB(125, 211, 252)
 stockLabel.Font = Enum.Font.GothamBold
 stockLabel.TextSize = 11
@@ -605,7 +602,6 @@ local pingCorner = Instance.new("UICorner")
 pingCorner.CornerRadius = UDim.new(0, 5)
 pingCorner.Parent = pingBtn
 
--- Baris tombol bawah: Hitung Stok (kiri) + Cek ID (kanan)
 local scanStockBtn = Instance.new("TextButton")
 scanStockBtn.Size = UDim2.new(1, -86, 0, 26)
 scanStockBtn.Position = UDim2.new(0, 10, 0, 256)
@@ -713,7 +709,7 @@ toggleBtn.MouseButton1Click:Connect(function()
     STATE.enabled = not STATE.enabled
     if STATE.enabled then
         toggleBtn.BackgroundColor3 = Color3.fromRGB(16, 185, 129)
-        toggleBtn.Text = "AUTO-TRADE: AKTIF (NO-TP)"
+        toggleBtn.Text = "AUTO-TRADE: AKTIF (STEALTH)"
         miniLogoStroke.Color = Color3.fromRGB(56, 189, 248)
         updateStatus("Standby menunggu order...", Color3.fromRGB(148, 226, 213))
     else
@@ -778,8 +774,8 @@ local function randomDelay(minSec, maxSec)
 end
 
 local function getNetFolder()
-    local packages = ReplicatedStorage:WaitForChild("Packages", 15)
-    local index = packages and packages:WaitForChild("_Index", 15)
+    local packages = ReplicatedStorage:FindFirstChild("Packages")
+    local index = packages and packages:FindFirstChild("_Index")
     local sleitnick = index and index:FindFirstChild(CONFIG.NET_PACKAGE)
     return sleitnick and sleitnick:FindFirstChild("net")
 end
@@ -904,15 +900,23 @@ local function waitForTradeClose(timeout)
 end
 
 -- ==========================================
--- 7. DEEP INVENTORY RESOLVER FISH IT (UUID MERGE + CASE-INSENSITIVE + CATALOG)
+-- 7. STEALTH INVENTORY RESOLVER (TANPA MODULE CALL & TANPA METATABLE TRAP)
 -- ==========================================
 local ITEM_ID_REGISTRY = {}
 local REGISTRY_ENTRY_COUNT = 0
 
+local function isPlainTable(tbl)
+    if type(tbl) ~= "table" then return false end
+    if type(getrawmetatable) == "function" then
+        return getrawmetatable(tbl) == nil
+    end
+    return getmetatable(tbl) == nil
+end
+
 local function addRegistryMapping(rawKey, rawName)
     if rawKey == nil or type(rawName) ~= "string" or rawName == "" then return end
     local idStr = tostring(rawKey)
-    if #idStr >= 32 then return end -- Hindari UUID dianggap sebagai ID katalog
+    if #idStr >= 32 then return end
     if not ITEM_ID_REGISTRY[idStr] then
         REGISTRY_ENTRY_COUNT = REGISTRY_ENTRY_COUNT + 1
     end
@@ -920,8 +924,8 @@ local function addRegistryMapping(rawKey, rawName)
     ITEM_ID_REGISTRY[string.lower(idStr)] = rawName
 end
 
-local function extractNameFromDef(def)
-    if type(def) ~= "table" then return nil end
+local function extractNameFromPlainTable(def)
+    if not isPlainTable(def) then return nil end
     local n = rawget(def, "Name") or rawget(def, "name")
         or rawget(def, "ItemName") or rawget(def, "itemName")
         or rawget(def, "DisplayName") or rawget(def, "displayName")
@@ -932,82 +936,12 @@ local function extractNameFromDef(def)
     return nil
 end
 
-local function extractIdFromDef(def)
-    if type(def) ~= "table" then return nil end
+local function extractIdFromPlainTable(def)
+    if not isPlainTable(def) then return nil end
     return rawget(def, "Id") or rawget(def, "id")
         or rawget(def, "ItemId") or rawget(def, "itemId") or rawget(def, "item_id")
         or rawget(def, "Key") or rawget(def, "key")
         or rawget(def, "Slug") or rawget(def, "slug")
-end
-
-local function buildItemIdRegistry()
-    local function registerDef(def, fallbackKey)
-        if type(def) ~= "table" then return end
-        local rawName = extractNameFromDef(def)
-        local rawId = extractIdFromDef(def)
-        if rawName then
-            if rawId ~= nil then
-                addRegistryMapping(rawId, rawName)
-            end
-            if fallbackKey ~= nil and (type(fallbackKey) == "number" or type(fallbackKey) == "string") then
-                addRegistryMapping(fallbackKey, rawName)
-            end
-        end
-    end
-
-    -- 1. Pindai ModuleScript data/catalog di ReplicatedStorage
-    for _, inst in ipairs(ReplicatedStorage:GetDescendants()) do
-        if inst:IsA("ModuleScript") then
-            local fullLower = string.lower(inst:GetFullName())
-            if not string.find(fullLower, "client")
-                and not string.find(fullLower, "controller")
-                and not string.find(fullLower, "ui")
-                and not string.find(fullLower, "component")
-                and not string.find(fullLower, "visual")
-                and not string.find(fullLower, "vfx")
-                and not string.find(fullLower, "sfx") then
-                local ok, mod = pcall(require, inst)
-                if ok and type(mod) == "table" then
-                    registerDef(mod, inst.Name)
-                    for k, v in pairs(mod) do
-                        if type(v) == "table" then
-                            registerDef(v, k)
-                            local subData = rawget(v, "Data") or rawget(v, "data") or rawget(v, "Info") or rawget(v, "info")
-                            if type(subData) == "table" then
-                                registerDef(subData, k)
-                            end
-                        end
-                    end
-                end
-            end
-        end
-    end
-
-    -- 2. Pindai tabel definisi item di memori (getgc) termasuk dictionary { [id] = { Name = ... } }
-    if type(getgc) == "function" then
-        for _, obj in ipairs(getgc(true)) do
-            if type(obj) == "table" then
-                local hasUUID = rawget(obj, "UUID") or rawget(obj, "Uuid") or rawget(obj, "uuid") or rawget(obj, "Guid") or rawget(obj, "GUID")
-                if not hasUUID then
-                    registerDef(obj, nil)
-                    for k, v in pairs(obj) do
-                        if type(v) == "table" and not (rawget(v, "UUID") or rawget(v, "Uuid") or rawget(v, "uuid")) then
-                            if type(k) == "number" or (type(k) == "string" and #k < 32) then
-                                local subName = extractNameFromDef(v)
-                                if subName then
-                                    addRegistryMapping(k, subName)
-                                    local subId = extractIdFromDef(v)
-                                    if subId ~= nil then
-                                        addRegistryMapping(subId, subName)
-                                    end
-                                end
-                            end
-                        end
-                    end
-                end
-            end
-        end
-    end
 end
 
 local function isValidInstanceUUID(str)
@@ -1057,7 +991,8 @@ local function matchesTargetEntry(entry, targetCanonicalName)
 end
 
 local function collectAllInventoryEntries()
-    buildItemIdRegistry()
+    if STATE.isScanning then return {} end
+    STATE.isScanning = true
 
     local entriesByUUID = {}
 
@@ -1086,8 +1021,8 @@ local function collectAllInventoryEntries()
         end
     end
 
-    local function inspectTableFields(entry, tbl, depth)
-        if type(tbl) ~= "table" or (depth or 0) > 2 then return end
+    local function inspectPlainFields(entry, tbl, depth)
+        if not isPlainTable(tbl) or (depth or 0) > 2 then return end
 
         if rawget(tbl, "Favorited") == true or rawget(tbl, "favorited") == true
             or rawget(tbl, "Locked") == true or rawget(tbl, "locked") == true
@@ -1111,8 +1046,8 @@ local function collectAllInventoryEntries()
 
         for _, subKey in ipairs({ "Data", "data", "Info", "info", "Meta", "meta", "Item", "item" }) do
             local sub = rawget(tbl, subKey)
-            if type(sub) == "table" then
-                inspectTableFields(entry, sub, (depth or 0) + 1)
+            if isPlainTable(sub) then
+                inspectPlainFields(entry, sub, (depth or 0) + 1)
             elseif type(sub) == "string" or type(sub) == "number" then
                 addCandidate(entry, sub)
             end
@@ -1122,56 +1057,63 @@ local function collectAllInventoryEntries()
     local function mergeEntry(uuid, itemTable, fallbackVal)
         local entry = ensureEntry(uuid)
         if not entry then return end
-        if type(itemTable) == "table" then
-            inspectTableFields(entry, itemTable, 0)
+        if isPlainTable(itemTable) then
+            inspectPlainFields(entry, itemTable, 0)
         end
         if fallbackVal ~= nil and (type(fallbackVal) == "string" or type(fallbackVal) == "number") then
             addCandidate(entry, fallbackVal)
         end
     end
 
-    -- 1. Pindai memori Lua (getgc) & gabungkan semua metadata untuk setiap UUID
+    -- 1. Pindai HANYA plain Lua tables di memori (lewati semua tabel bermetatable)
     if type(getgc) == "function" then
-        for _, obj in ipairs(getgc(true)) do
-            if type(obj) == "table" then
-                for k, v in pairs(obj) do
-                    if isValidInstanceUUID(k) then
-                        if type(v) == "table" then
-                            mergeEntry(k, v, nil)
-                        elseif type(v) == "string" or type(v) == "number" then
-                            mergeEntry(k, nil, v)
-                        else
-                            ensureEntry(k)
-                        end
-                    end
-                end
-
+        local gcObjects = getgc(true)
+        for i = 1, #gcObjects do
+            local obj = gcObjects[i]
+            if isPlainTable(obj) then
                 local uid = rawget(obj, "UUID") or rawget(obj, "Uuid") or rawget(obj, "uuid") or rawget(obj, "Guid") or rawget(obj, "GUID")
                 if isValidInstanceUUID(uid) then
                     mergeEntry(uid, obj, nil)
-                end
-            end
-        end
-    end
+                else
+                    local defName = extractNameFromPlainTable(obj)
+                    local defId = extractIdFromPlainTable(obj)
+                    if defName and defId ~= nil then
+                        addRegistryMapping(defId, defName)
+                    end
 
-    -- 2. Pindai Instance di LocalPlayer & ReplicatedStorage
-    for _, root in ipairs({ LocalPlayer, ReplicatedStorage }) do
-        for _, inst in ipairs(root:GetDescendants()) do
-            if isValidInstanceUUID(inst.Name) then
-                local entry = ensureEntry(inst.Name)
-                if entry then
-                    for _, attrKey in ipairs({ "Id", "id", "ItemId", "itemId", "Name", "name", "ItemName", "DisplayName" }) do
-                        local attrVal = inst:GetAttribute(attrKey)
-                        if attrVal ~= nil then
-                            addCandidate(entry, attrVal)
+                    for k, v in next, obj do
+                        if isValidInstanceUUID(k) then
+                            if isPlainTable(v) then
+                                mergeEntry(k, v, nil)
+                            elseif type(v) == "string" or type(v) == "number" then
+                                mergeEntry(k, nil, v)
+                            else
+                                ensureEntry(k)
+                            end
+                        elseif (type(k) == "number" or (type(k) == "string" and #k < 32)) and isPlainTable(v) then
+                            local subUid = rawget(v, "UUID") or rawget(v, "Uuid") or rawget(v, "uuid")
+                            if not isValidInstanceUUID(subUid) then
+                                local subName = extractNameFromPlainTable(v)
+                                if subName then
+                                    addRegistryMapping(k, subName)
+                                    local subId = extractIdFromPlainTable(v)
+                                    if subId ~= nil then
+                                        addRegistryMapping(subId, subName)
+                                    end
+                                end
+                            end
                         end
                     end
                 end
             end
+
+            if i % 2500 == 0 then
+                task.wait()
+            end
         end
     end
 
-    -- 3. Pindai slot UI di PlayerGui (ambil SEMUA TextLabel di dalam slot UUID)
+    -- 2. Pindai slot UI di PlayerGui
     local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
     if playerGui then
         for _, guiObj in ipairs(playerGui:GetDescendants()) do
@@ -1200,7 +1142,7 @@ local function collectAllInventoryEntries()
     end
 
     STATE.totalScannedItems = #allEntries
-    STATE.lastEntries = allEntries
+    STATE.isScanning = false
     refreshStats()
     return allEntries
 end
@@ -1222,7 +1164,7 @@ local function collectAvailableUUIDs(targetItemName, quantityNeeded)
 end
 
 local function refreshStockMonitor()
-    if STATE.destroyed then return end
+    if STATE.destroyed or STATE.isScanning then return end
     local allEntries = collectAllInventoryEntries()
     if STATE.destroyed or not stockLabel or not stockLabel.Parent then return end
 
@@ -1283,6 +1225,7 @@ local function refreshStockMonitor()
 end
 
 scanStockBtn.MouseButton1Click:Connect(function()
+    if STATE.isScanning then return end
     scanStockBtn.Text = "Menghitung..."
     task.spawn(function()
         refreshStockMonitor()
@@ -1299,8 +1242,8 @@ scanStockBtn.MouseButton1Click:Connect(function()
     end)
 end)
 
--- Tombol Diagnostik: menampilkan & menyalin sampel ID item terbanyak ke clipboard
 dumpIdBtn.MouseButton1Click:Connect(function()
+    if STATE.isScanning then return end
     dumpIdBtn.Text = "..."
     task.spawn(function()
         local entries = collectAllInventoryEntries()
@@ -1547,7 +1490,6 @@ local function processOrder(order)
             status = "out_of_stock",
             message = string.format("Stok %s di %s kurang (butuh %d, ada %d)", itemSpec.name, LocalPlayer.Name, totalAmount, #allUUIDs)
         })
-        refreshStockMonitor()
         STATE.isProcessing = false
         return
     end
@@ -1558,7 +1500,6 @@ local function processOrder(order)
 
     for batchIdx, batchUUIDs in ipairs(batches) do
         if STATE.destroyed or not STATE.enabled then
-            refreshStockMonitor()
             STATE.isProcessing = false
             return
         end
@@ -1576,7 +1517,6 @@ local function processOrder(order)
             else
                 updateStatus("Pembeli keluar sebelum trade, menunggu masuk lagi...", Color3.fromRGB(255, 210, 120))
             end
-            refreshStockMonitor()
             STATE.isProcessing = false
             return
         end
@@ -1597,7 +1537,6 @@ local function processOrder(order)
                 updateStatus(string.format("%s (%s), ulang 15d...", currentBuyer.Name, tostring(res)), Color3.fromRGB(255, 210, 120))
             end
 
-            refreshStockMonitor()
             STATE.isProcessing = false
             return
         end
@@ -1616,32 +1555,15 @@ local function processOrder(order)
     STATE.completedOrders = STATE.completedOrders + 1
     STATE.totalItemsSent = STATE.totalItemsSent + totalSent
     refreshStats()
-    refreshStockMonitor()
     updateStatus(string.format("Selesai kirim %dx %s ke %s!", totalSent, itemSpec.name, buyer.Name), Color3.fromRGB(120, 255, 170))
     STATE.isProcessing = false
 end
 
 -- ==========================================
--- 9. MAIN LOOP (ORDER POLLING & STOCK MONITOR)
+-- 9. MAIN LOOP (ORDER POLLING TANPA SCAN BACKGROUND BERAT)
 -- ==========================================
 initAntiAFK()
 initAutoReconnect()
-
-task.spawn(function()
-    task.wait(2)
-    if not STATE.destroyed then
-        refreshStockMonitor()
-    end
-end)
-
-task.spawn(function()
-    while not STATE.destroyed and task.wait(CONFIG.STOCK_SCAN_INTERVAL) do
-        if STATE.destroyed then break end
-        if not STATE.isProcessing then
-            refreshStockMonitor()
-        end
-    end
-end)
 
 task.spawn(function()
     while not STATE.destroyed and task.wait(CONFIG.POLL_INTERVAL) do
